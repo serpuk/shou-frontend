@@ -4617,9 +4617,9 @@ function syncAiActiveClass() {
   const isActive = !!(aiResultIds || aiSearching);
   document.body.classList.toggle('ai-active', isActive);
 }
+// Answers of searches already run (Ask / chip / history), so asking the same
+// question again is instant. Nothing is searched while typing (see aiInputTyped).
 const AI_PREFETCH_CACHE_MAX = 20;
-const AI_PREFETCH_DEBOUNCE_MS = 400;
-let aiPrefetchTimer = null;
 
 // Search history: last N queries the user has searched. Anonymous users get
 // localStorage; signed-in users get cross-device history from /api/search-history
@@ -9754,62 +9754,6 @@ async function showAI(q) {
   }
 }
 
-// Background prefetch: while user is typing, debounce → fire a search after
-// they pause for 400ms. Result is cached so the actual "Ask Shou" click
-// is instant for queries the user already started running.
-//
-// Note: we don't show the skeleton during prefetch — it's silent. The user
-// doesn't know it ran unless they click the button and benefit from cache.
-function aiPrefetch(q) {
-  q = String(q || '').trim();
-  if (q.length < 3 || aiPrefetchCache.has(q)) return;
-  const body = {
-    query: q,
-    lang: lang || 'en',
-    likedIds: Array.from(lk),
-    userId: currentSession?.user?.id || null,
-    // Flag this as a prefetch — backend skips writing to user_searches so
-    // typing fragments don't pollute the Top Searches admin tile. Only
-    // the real Ask Shou submission (showAI) logs.
-    prefetch: true,
-  };
-  if (aiShouldUseLocation()) {
-    body.lat = Number(userGeo.latitude);
-    body.lng = Number(userGeo.longitude);
-    body.geo = userGeo.precision === 'precise' ? 'precise' : 'ip';
-  }
-  // Area scoping mirrors showAI: extract geo intent from the query itself,
-  // not from the pill. Prefetch agrees with the real call so the cache hit
-  // hands back the correct shape.
-  const prefetchArea = extractAreaFromQuery(q);
-  if (prefetchArea && prefetchArea.startsWith('area:')) {
-    const areaId = prefetchArea.slice(5);
-    if (AREAS.some(a => a.id === areaId)) body.area = areaId;
-  }
-  fetch(API_BASE + '/api/search', {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify(body),
-  })
-    .then(r => r.ok ? r.json() : null)
-    .then(data => {
-      if (!data || !Array.isArray(data.matchingIds)) return;
-      aiPrefetchCache.set(q, {
-        ids: data.matchingIds,
-        suggestedIds: Array.isArray(data.suggestedIds) ? data.suggestedIds : [],
-        suggestionChips: Array.isArray(data.suggestionChips) ? data.suggestionChips : [],
-        reasoning: data.reasoning || '',
-        events: data.events || [],
-        suggestedEvents: data.suggestedEvents || [],
-      });
-      if (aiPrefetchCache.size > AI_PREFETCH_CACHE_MAX) {
-        const firstKey = aiPrefetchCache.keys().next().value;
-        aiPrefetchCache.delete(firstKey);
-      }
-    })
-    .catch(() => { /* silent — prefetch failures are non-blocking */ });
-}
-
 // ──────────────────────────────────────────────────────────────────────
 // VOICE INPUT — secondary entry point for the AI search bar
 //
@@ -9907,7 +9851,7 @@ function startVoiceInput() {
       // the user edits the transcript before submitting — they used voice
       // to get started, which is what we want to measure.
       voiceUsedForCurrentQuery = true;
-      // Surface a live update to the prefetch debounce (same as typing).
+      // Same as typing (hides the history dropdown).
       aiInputTyped(input.value);
       // Proactively stop on final result. continuous=false is supposed to
       // auto-stop, but iOS Safari WebKit can keep the mic warm waiting for
@@ -9967,26 +9911,26 @@ function finishVoiceInput() {
   }
 }
 
-// Called from the input's "input" event. Two responsibilities:
+// Called from the input's "input" event.
 //   1. If the input is now empty (user backspaced everything out), show the
 //      history dropdown — same as if they just focused an empty input.
-//   2. Otherwise, debounce-prefetch so the next "Ask Shou" click is instant.
+//   2. Otherwise hide it (the user is composing a fresh query).
+// It does NOT search: until 2026-12-01 a 400 ms typing pause ran a full AI
+// search in the background ("prefetch"). On a phone every pause between words
+// fired one ("…weekend an", "…ant", "…antwer"), and Ask ran its own search
+// anyway while the prefetch was still in flight. Search runs on Ask / Enter,
+// a chip or a history pick only.
 function aiInputTyped(value) {
   // Backspace-to-empty case: show history dropdown. Without this, the only
   // way to see history is to blur and re-focus, which is unintuitive.
   if (String(value || '').trim() === '') {
-    if (aiPrefetchTimer) clearTimeout(aiPrefetchTimer);
     // Empty input = fresh start; clear voice-usage flag so the next query
     // starts as 'text' unless voice gets reactivated.
     voiceUsedForCurrentQuery = false;
     maybeOpenHistory();
     return;
   }
-  // Otherwise hide history (user is composing a fresh query) and start
-  // the prefetch debounce.
   closeSearchHistoryDropdown();
-  if (aiPrefetchTimer) clearTimeout(aiPrefetchTimer);
-  aiPrefetchTimer = setTimeout(() => aiPrefetch(value), AI_PREFETCH_DEBOUNCE_MS);
 }
 
 // --------------------------------------------------------------------------
