@@ -415,7 +415,7 @@
   </div>
 
   <div class="panel" style="margin-bottom: 12px;">
-    <div class="panel-head"><div class="panel-title">"Other" candidates</div><div class="panel-meta">subcategories worth aliasing · excludes pairs already in subcategory_aliases</div></div>
+    <div class="panel-head"><div class="panel-title">"Other" candidates</div><div class="panel-meta">Misc subcategories · tagged = already a tour / workshop / talk / market (pill, By-interest page, search) · gaps first</div></div>
     <div id="tbl-other-candidates" class="loading">loading…</div>
   </div>
 
@@ -829,6 +829,11 @@ GROUP BY es.source, e.subcategory
 ORDER BY events DESC
 LIMIT 15;
 
+-- Since 2026-12-01 api/admin-rpc.js adds, per row, how many of these events
+-- carry an activity tag (tour / workshop / talk / market — tag-activities.js).
+-- shou has no category for those: a "tagged" row needs nothing. Alias only a
+-- row whose events clearly belong to an EXISTING category.
+--
 -- To add an alias rule from any row above:
 --   INSERT INTO subcategory_aliases (source, subcategory, category_slug, notes)
 --   VALUES ('<source>', '<subcategory>', '<target_slug>', '<why>');
@@ -1272,10 +1277,17 @@ async function loadCatalogQuality() {
 async function loadOtherCandidates() {
   const today = new Date().toISOString().slice(0, 10);
   const res = await safeQuery('other candidates', () => adminRpc('admin_other_candidates', { p_today: today, p_limit: 15 }));
+  // Since 2026-12-01 the backend adds activity-tag coverage per row (tagged, by_tag,
+  // status covered / partly / gap): shou has no category for tours, workshops,
+  // talks or markets — their TAG covers them. Only gaps need a decision.
   const rows = (res.data || []).map(r => ({
     source: r.source || 'unknown',
     subcategory: r.subcategory || '',
     count: Number(r.events) || 0,
+    checked: Number(r.checked) || 0,
+    tagged: Number(r.tagged) || 0,
+    byTag: r.by_tag || {},
+    status: r.unknown ? null : (r.status || null),
   }));
 
   const el = document.getElementById('tbl-other-candidates');
@@ -1283,12 +1295,21 @@ async function loadOtherCandidates() {
     el.innerHTML = '<div class="empty">no unaliased subcategories — all candidates already mapped</div>';
     return;
   }
+  const PILL = { covered: ['ok', 'tagged'], partly: ['warn', 'partly tagged'], gap: ['err', 'no category, no tag'] };
+  const tagText = r => {
+    if (!r.checked) return '—';
+    const pct = Math.round(100 * r.tagged / r.checked);
+    const parts = Object.entries(r.byTag).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${fmt(n)}`);
+    return `${pct}%${parts.length ? ` <span class="muted">· ${escapeHtml(parts.join(' · '))}</span>` : ''}`;
+  };
   el.innerHTML = `<table>
-    <thead><tr><th>Source</th><th>Subcategory</th><th class="num">Events</th></tr></thead>
+    <thead><tr><th>Source</th><th>Subcategory</th><th class="num">Events</th><th>Activity tag</th><th>Status</th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><span class="pill neutral">${escapeHtml(r.source)}</span></td>
       <td>${escapeHtml(r.subcategory)}</td>
       <td class="num">${fmt(r.count)}</td>
+      <td>${tagText(r)}</td>
+      <td>${r.status && PILL[r.status] ? `<span class="pill ${PILL[r.status][0]}">${PILL[r.status][1]}</span>` : '<span class="muted">—</span>'}</td>
     </tr>`).join('')}</tbody>
   </table>`;
 }
