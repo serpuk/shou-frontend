@@ -1296,19 +1296,20 @@ async function loadOtherCandidates() {
     return;
   }
   const PILL = { covered: ['ok', 'tagged'], partly: ['warn', 'partly tagged'], gap: ['err', 'no category, no tag'] };
+  // Coverage is measured over the next 120 days (the tagger's window); Events = all upcoming.
   const tagText = r => {
-    if (!r.checked) return '—';
+    if (!r.checked) return '<span class="muted">none in the next 120 days</span>';
     const pct = Math.round(100 * r.tagged / r.checked);
     const parts = Object.entries(r.byTag).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${fmt(n)}`);
-    return `${pct}%${parts.length ? ` <span class="muted">· ${escapeHtml(parts.join(' · '))}</span>` : ''}`;
+    return `<span title="${fmt(r.tagged)} of ${fmt(r.checked)} events in the next 120 days carry an activity tag">${pct}%</span>${parts.length ? ` <span class="muted">· ${escapeHtml(parts.join(' · '))}</span>` : ''}`;
   };
   el.innerHTML = `<table>
-    <thead><tr><th>Source</th><th>Subcategory</th><th class="num">Events</th><th>Activity tag</th><th>Status</th></tr></thead>
+    <thead><tr><th>Source</th><th>Subcategory</th><th class="num">Events</th><th style="padding-left:28px">Activity tag (next 120 days)</th><th>Status</th></tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><span class="pill neutral">${escapeHtml(r.source)}</span></td>
       <td>${escapeHtml(r.subcategory)}</td>
       <td class="num">${fmt(r.count)}</td>
-      <td>${tagText(r)}</td>
+      <td style="padding-left:28px">${tagText(r)}</td>
       <td>${r.status && PILL[r.status] ? `<span class="pill ${PILL[r.status][0]}">${PILL[r.status][1]}</span>` : '<span class="muted">—</span>'}</td>
     </tr>`).join('')}</tbody>
   </table>`;
