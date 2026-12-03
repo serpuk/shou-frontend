@@ -1530,17 +1530,17 @@ async function loadCoverage() {
     return;
   }
   const d = res.data, t = d.threshold || {};
-  meta.textContent = `READY = ≥ ${fmt(t.events || 0)} upcoming events in the top ${t.cities || 3} cities from ≥ ${t.sources || 0} sources`
+  meta.textContent = `READY (theshou.com country page) = ≥ ${t.cities || 3} cities with ≥ ${fmt(t.perCity || 0)} upcoming events each, from ≥ ${t.sources || 0} sources`
     + (d.belgium_upcoming != null ? ` · Belgium (shou.be) for scale: ${fmt(d.belgium_upcoming)} upcoming` : '');
   const rows = d.countries || [];
   if (!rows.length) { el.innerHTML = '<div class="empty">No events or collect feeds outside Belgium yet.</div>'; return; }
   el.innerHTML = `<table class="cov"><thead><tr><th>Country</th><th>Status</th><th class="num">Upcoming</th><th class="num">Next 30 days</th>
-    <th class="num">Top-3 cities</th><th class="cities">Top cities</th><th class="num">Sources</th><th class="num">Feeds (failing)</th>
+    <th class="num">Cities with ${fmt(t.perCity || 0)}+</th><th class="cities">Top cities</th><th class="num">Sources</th><th class="num">Feeds (failing)</th>
     <th class="num">Cities</th><th class="num">With position</th></tr></thead><tbody>${rows.map(c => `<tr>
       <td><b>${escapeHtml(c.country)}</b></td>
       <td>${c.ready ? '<span class="pill ok">READY</span>' : `<span class="pill warn">not yet</span> <span class="muted">${escapeHtml((c.missing || []).join(' · '))}</span>`}</td>
       <td class="num">${fmt(c.events)}</td><td class="num">${fmt(c.next30)}</td>
-      <td class="num">${fmt(c.top3)} / ${fmt(t.events || 0)}</td>
+      <td class="num">${fmt(c.covered_cities || 0)} / ${fmt(t.cities || 3)}</td>
       <td class="cities">${(c.top_cities || []).map(x => `${escapeHtml(x.city)} <b>${fmt(x.n)}</b>`).join(' · ') || '—'}</td>
       <td class="num">${fmt(c.sources)} / ${fmt(t.sources || 0)}</td>
       <td class="num">${fmt(c.feeds)}${c.feeds_failing ? ` <span class="pill err">${fmt(c.feeds_failing)}</span>` : ''}</td>
