@@ -35,9 +35,9 @@ credentials, or personal data.
   many hit that country's daily AI cap (backend `abroad-rank.js`: `search_abroad[_ai|_capped]:<CC>`).
   **Coverage per country** (`#coverage`, 2026-12-03): events outside Belgium not over yet, per country, from the
   backend's `admin_country_coverage` (`api/_shared/country-coverage.js`): READY / not yet (what's missing), upcoming,
-  next 30 days, top-3 cities vs the threshold, sources, collect feeds (failing), cities, share with a map position
-  (approximate = the feed venue's). The threshold (≥ 300 events in the top 3 cities from ≥ 10 sources) is a PROPOSAL
-  for when a country gets its theshou.com page. City names come from feeds: escaped.
+  next 30 days, cities with 50+ events vs the threshold, sources, collect feeds (failing), cities, share with a map position
+  (approximate = the feed venue's). The threshold (owner, 2026-12-03: ≥ 3 cities with ≥ 50 upcoming events each, from
+  ≥ 10 sources; backend `THRESHOLD`) is when a country gets its theshou.com page; before that it has city pages. City names come from feeds: escaped.
   The Translations chart counts Gemini translations only (`admin_machine_translations_per_day`,
   falling back to `admin_translations_per_day`): agenda.brussels's own NL/EN texts aren't work.
 - **SEO:** the app canonicals every URL to `https://app.shou.be/`; per-event SEO lives
