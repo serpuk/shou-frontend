@@ -31,6 +31,8 @@ credentials, or personal data.
   `<div class="loading">`; `.loading:has(> *)` drops that placeholder look once content renders.
   **AI usage** (`#ai-usage`, 2026-11-11): searches per day by kind and Gemini calls / tokens per model
   from the backend's Redis counters (`admin_ai_usage`, backend `api/_shared/ai-meter.js`); search only.
+  Its last column (2026-12-03) = searches from guest pages ABROAD per country, with how many got the AI pick and how
+  many hit that country's daily AI cap (backend `abroad-rank.js`: `search_abroad[_ai|_capped]:<CC>`).
   **Coverage per country** (`#coverage`, 2026-12-03): events outside Belgium not over yet, per country, from the
   backend's `admin_country_coverage` (`api/_shared/country-coverage.js`): READY / not yet (what's missing), upcoming,
   next 30 days, top-3 cities vs the threshold, sources, collect feeds (failing), cities, share with a map position
