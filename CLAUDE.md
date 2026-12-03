@@ -31,6 +31,11 @@ credentials, or personal data.
   `<div class="loading">`; `.loading:has(> *)` drops that placeholder look once content renders.
   **AI usage** (`#ai-usage`, 2026-11-11): searches per day by kind and Gemini calls / tokens per model
   from the backend's Redis counters (`admin_ai_usage`, backend `api/_shared/ai-meter.js`); search only.
+  **Coverage per country** (`#coverage`, 2026-12-03): events outside Belgium not over yet, per country, from the
+  backend's `admin_country_coverage` (`api/_shared/country-coverage.js`): READY / not yet (what's missing), upcoming,
+  next 30 days, top-3 cities vs the threshold, sources, collect feeds (failing), cities, share with a map position
+  (approximate = the feed venue's). The threshold (≥ 300 events in the top 3 cities from ≥ 10 sources) is a PROPOSAL
+  for when a country gets its theshou.com page. City names come from feeds: escaped.
   The Translations chart counts Gemini translations only (`admin_machine_translations_per_day`,
   falling back to `admin_translations_per_day`): agenda.brussels's own NL/EN texts aren't work.
 - **SEO:** the app canonicals every URL to `https://app.shou.be/`; per-event SEO lives
