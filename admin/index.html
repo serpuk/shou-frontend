@@ -241,6 +241,9 @@
   }
   tbody td.num { text-align: right; padding-right: 0; font-family: 'Roboto Mono', monospace; }
   tbody td.muted { color: var(--text-2); }
+  .muted { color: var(--text-2); }
+  table.cov td.num, table.cov th.num { white-space: nowrap; padding-left: 18px; }
+  table.cov .cities { padding-left: 16px; }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr:hover td { background: var(--bg-soft); }
 
@@ -485,6 +488,13 @@
   <div class="panel" style="margin-bottom: 12px;">
     <div class="panel-head"><div class="panel-title">Recent searches</div><div class="panel-meta">with result counts</div></div>
     <div id="tbl-search-detail" class="loading">loading…</div>
+  </div>
+
+  <div class="sec-head" id="coverage"><div class="sec-title">Coverage per country</div><div class="sec-meta">events outside Belgium that aren't over yet · a theshou.com country page needs the threshold below</div></div>
+
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Countries</div><div class="panel-meta" id="cov-meta">—</div></div>
+    <div id="cov-countries" class="loading">loading…</div>
   </div>
 
   <div class="sec-head" id="ai-usage"><div class="sec-title">AI usage (Gemini)</div><div class="sec-meta">searches and Gemini tokens per Brussels day · since 2026-11-11</div></div>
@@ -1509,6 +1519,36 @@ const VS_ICON = { ok: '✓', info: 'i', warn: '!', bad: '✕' };
 const VS_KIND = { ics: 'iCal feed', tribe: 'WordPress events calendar', jsonld: 'schema.org event pages' };
 const safeHref = u => /^https?:\/\//i.test(String(u || '')) ? escapeHtml(u) : '#';
 const vsLink = u => u ? `<a href="${safeHref(u)}" target="_blank" rel="noopener noreferrer">${escapeHtml(u)}</a>` : '—';
+// Coverage per country (backend api/_shared/country-coverage.js → admin_country_coverage): events
+// abroad not over yet, per country, against the threshold for a theshou.com country page.
+// Everything from the API is escaped (city names come from venue feeds).
+async function loadCoverage() {
+  const el = document.getElementById('cov-countries'), meta = document.getElementById('cov-meta');
+  const res = await adminRpc('admin_country_coverage', {});
+  if (res.error || !res.data) {
+    el.innerHTML = `<div class="empty">Couldn't load coverage: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`;
+    return;
+  }
+  const d = res.data, t = d.threshold || {};
+  meta.textContent = `READY = ≥ ${fmt(t.events || 0)} upcoming events in the top ${t.cities || 3} cities from ≥ ${t.sources || 0} sources`
+    + (d.belgium_upcoming != null ? ` · Belgium (shou.be) for scale: ${fmt(d.belgium_upcoming)} upcoming` : '');
+  const rows = d.countries || [];
+  if (!rows.length) { el.innerHTML = '<div class="empty">No events or collect feeds outside Belgium yet.</div>'; return; }
+  el.innerHTML = `<table class="cov"><thead><tr><th>Country</th><th>Status</th><th class="num">Upcoming</th><th class="num">Next 30 days</th>
+    <th class="num">Top-3 cities</th><th class="cities">Top cities</th><th class="num">Sources</th><th class="num">Feeds (failing)</th>
+    <th class="num">Cities</th><th class="num">With position</th></tr></thead><tbody>${rows.map(c => `<tr>
+      <td><b>${escapeHtml(c.country)}</b></td>
+      <td>${c.ready ? '<span class="pill ok">READY</span>' : `<span class="pill warn">not yet</span> <span class="muted">${escapeHtml((c.missing || []).join(' · '))}</span>`}</td>
+      <td class="num">${fmt(c.events)}</td><td class="num">${fmt(c.next30)}</td>
+      <td class="num">${fmt(c.top3)} / ${fmt(t.events || 0)}</td>
+      <td class="cities">${(c.top_cities || []).map(x => `${escapeHtml(x.city)} <b>${fmt(x.n)}</b>`).join(' · ') || '—'}</td>
+      <td class="num">${fmt(c.sources)} / ${fmt(t.sources || 0)}</td>
+      <td class="num">${fmt(c.feeds)}${c.feeds_failing ? ` <span class="pill err">${fmt(c.feeds_failing)}</span>` : ''}</td>
+      <td class="num">${fmt(c.cities)}</td>
+      <td class="num">${fmt(c.coords_pct)}%${c.approx_pct ? ` <span class="muted">(${fmt(c.approx_pct)}% approx.)</span>` : ''}</td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
 // AI usage (backend api/_shared/ai-meter.js → admin_ai_usage): daily counters kept
 // in Redis — searches by kind, and Gemini calls / tokens per model from search.
 async function loadAiUsage() {
@@ -1769,7 +1809,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadAiUsage(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadAiUsage(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
