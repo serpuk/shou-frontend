@@ -1564,11 +1564,16 @@ async function loadAiUsage() {
   const v = (o, k) => o[k] || 0;
   sEl.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Searches</th><th class="num">Cached</th><th class="num">Live (AI)</th>
     <th class="num">Prefetch (typing)</th><th class="num">Near me</th>
-    <th class="num">Anonymous</th><th class="num">Signed in</th><th class="num">App</th><th class="num">Hotels</th><th class="num">Apartments</th><th class="num">Saved-search matcher</th><th class="num">Rank on Flash / failed</th></tr></thead><tbody>${days.map(d => {
+    <th class="num">Anonymous</th><th class="num">Signed in</th><th class="num">App</th><th class="num">Hotels</th><th class="num">Apartments</th><th class="num">Saved-search matcher</th><th class="num">Rank on Flash / failed</th><th class="cities">Abroad: searches (AI pick · over cap)</th></tr></thead><tbody>${days.map(d => {
       const s = d.searches;
+      // Searches from guest pages outside Belgium (backend abroad-rank.js): per country, how many got the AI pick
+      // and how many hit the country's daily AI cap (they got the free word match).
+      const abroad = Object.keys(s).filter(k => /^search_abroad:[A-Z]{2}$/.test(k)).map(k => k.slice(14)).sort()
+        .map(cc => `${escapeHtml(cc)} <b>${fmt(v(s, 'search_abroad:' + cc))}</b> <span class="muted">(${fmt(v(s, 'search_abroad_ai:' + cc))} · ${fmt(v(s, 'search_abroad_capped:' + cc))})</span>`)
+        .join(' · ') || '—';
       return `<tr><td>${escapeHtml(d.day)}</td><td class="num">${fmt(v(s, 'search'))}</td><td class="num">${fmt(v(s, 'search_cached'))}</td><td class="num">${fmt(v(s, 'search') - v(s, 'search_cached'))}</td>
         <td class="num">${fmt(v(s, 'search_prefetch'))}</td><td class="num">${fmt(v(s, 'search_located'))}</td>
-        <td class="num">${fmt(v(s, 'search_anon'))}</td><td class="num">${fmt(v(s, 'search_signed_in'))}</td><td class="num">${fmt(v(s, 'search_src:app'))}</td><td class="num">${fmt(v(s, 'search_src:hotels'))}</td><td class="num">${fmt(v(s, 'search_src:apartments'))}</td><td class="num">${fmt(v(s, 'search_src:saved'))}</td><td class="num">${fmt(v(s, 'rank_fallback'))} / ${fmt(v(s, 'rank_failed'))}</td></tr>`;
+        <td class="num">${fmt(v(s, 'search_anon'))}</td><td class="num">${fmt(v(s, 'search_signed_in'))}</td><td class="num">${fmt(v(s, 'search_src:app'))}</td><td class="num">${fmt(v(s, 'search_src:hotels'))}</td><td class="num">${fmt(v(s, 'search_src:apartments'))}</td><td class="num">${fmt(v(s, 'search_src:saved'))}</td><td class="num">${fmt(v(s, 'rank_fallback'))} / ${fmt(v(s, 'rank_failed'))}</td><td class="cities">${abroad}</td></tr>`;
     }).join('')}</tbody></table>`;
   renderAiSample(res.data.sample || []);
   const rows = [];
