@@ -105,6 +105,9 @@ credentials, or personal data.
 
 - One branch + PR per change; **commit / push / deploy only when the user asks**.
   Commit trailer: `Co-Authored-By: Claude <noreply@anthropic.com>`.
+  **Nightly build exception (owner, 2026-12-05):** the scheduled task "shou nightly build" may create, push and open
+  PRs for `claude/build-*` branches here, as described in shou-backend CLAUDE.md (Workflow) and `docs/BUILD_QUEUE.md`;
+  it never merges or pushes to `main`.
 - Vercel builds (`vercel.json` `ignoreCommand`): branch previews are **never built**, and
   a `main` commit touching only `*.md` / `*.sql` / `test/` / `docs/` doesn't deploy —
   verify on production after merging.
