@@ -45,16 +45,6 @@ export default async function middleware(request) {
     const ua = request.headers.get('user-agent') || '';
     const eventId = url.searchParams.get('event');
 
-    // Defensive logging — Vercel's runtime logs surface these for debugging.
-    // Useful when verifying via curl + Facebook Sharing Debugger that the
-    // expected requests are reaching the middleware. Remove if noisy.
-    console.log('[og-middleware]', {
-      path: url.pathname,
-      hasEvent: !!eventId,
-      ua: ua.slice(0, 80),
-      isBot: BOT_UA.test(ua),
-    });
-
     // Three conditions must all hold to proxy:
     //   1. Request is from a known social crawler
     //   2. URL has an ?event=<id> param

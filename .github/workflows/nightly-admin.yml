@@ -1,0 +1,30 @@
+# Nightly render check of the admin dashboard (admin/index.html), every night at 01:52 UTC.
+# Serves the repo locally and answers every admin call with fixtures (.github/nightly/admin-render.js):
+# nothing reaches production and no token is used. Run by hand: Actions → Nightly admin check → Run workflow.
+name: Nightly admin check
+
+on:
+  schedule:
+    - cron: '52 1 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright (not saved — this repo has no package.json)
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Admin render check
+        run: node .github/nightly/admin-render.js

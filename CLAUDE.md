@@ -49,6 +49,11 @@ credentials, or personal data.
   Surprise chip. `?q=` runs at once ONLY with `run=1` (the saved-search email); without it, it pre-fills like `?ask=`.
   Searches send `geo: 'ip' | 'precise'` with lat/lng (the backend caches 'ip' ones per ~10 km). The automatic
   location arriving doesn't re-run a search that already answered (`syncGeoState`); a precise one does.
+- **Nightly admin check** (2026-12-05, `.github/workflows/nightly-admin.yml`, 01:52 UTC, also Actions → Run workflow):
+  `.github/nightly/admin-render.js` serves the repo locally, opens `admin/index.html` with a fake token and answers every
+  admin-rpc call from FIXTURES (Supabase anon reads → empty lists): fails on a page error, `reload failed`, or a key panel
+  (Coverage, Coverage gaps, AI usage) without its table. A new admin panel = a fixture + a check there (definition of done).
+  The app (`index.html`) still has no nightly render check. `middleware.js` logs only errors (2026-12-05).
 - `fetchEvts()` rebuilds the global `all` array — re-add lazily loaded events after it.
 - Display-side de-duplication (`dedupeByContent`, `collapseSeries`) folds same-title
   variants; keep it when changing list rendering.
