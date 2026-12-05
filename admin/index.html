@@ -244,6 +244,8 @@
   .muted { color: var(--text-2); }
   table.cov td.num, table.cov th.num { white-space: nowrap; padding-left: 18px; }
   table.cov .cities { padding-left: 16px; }
+  table.gap td.num, table.gap th.num { white-space: nowrap; text-align: center; padding: 4px 6px; }
+  table.gap td.g0 { background: rgba(255, 80, 80, .22); } table.gap td.g1 { background: rgba(255, 170, 60, .18); }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr:hover td { background: var(--bg-soft); }
 
@@ -495,6 +497,12 @@
   <div class="panel" style="margin-bottom: 12px;">
     <div class="panel-head"><div class="panel-title">Countries</div><div class="panel-meta" id="cov-meta">—</div></div>
     <div id="cov-countries" class="loading">loading…</div>
+  </div>
+
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Coverage gaps</div><div class="panel-meta"><span id="gap-meta">—</span>
+      <select id="gap-country" aria-label="Country" style="margin-left:8px"><option value="">All cities abroad</option><option value="GB">United Kingdom</option><option value="FR">France</option></select></div></div>
+    <div id="gap-cities" class="loading">loading…</div>
   </div>
 
   <div class="sec-head" id="ai-usage"><div class="sec-title">AI usage (Gemini)</div><div class="sec-meta">searches and Gemini tokens per Brussels day · since 2026-11-11</div></div>
@@ -1549,6 +1557,36 @@ async function loadCoverage() {
     </tr>`).join('')}</tbody></table>`;
 }
 
+// Coverage gaps (backend api/_shared/coverage-gaps.js → admin_coverage_gaps): per theshou.com city, the
+// next 7 local days × the interests its pages carry; a cell under the minimum (5) is a gap — where more
+// sources are needed. Red = none, amber = some but under the minimum. Escaped throughout.
+async function loadGaps() {
+  const el = document.getElementById('gap-cities'), meta = document.getElementById('gap-meta');
+  const cc = document.getElementById('gap-country').value;
+  el.className = 'loading'; el.textContent = 'loading…';
+  const res = await adminRpc('admin_coverage_gaps', cc ? { p_country: cc } : {});
+  el.className = '';
+  if (res.error || !res.data) {
+    el.innerHTML = `<div class="empty">Couldn't load gaps: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`;
+    return;
+  }
+  const d = res.data, min = d.min || 5;
+  meta.textContent = `a gap = fewer than ${min} events in a city on a day for an interest · next ${d.days || 7} days · ${fmt(d.read || 0)} events read`;
+  const cities = d.cities || [];
+  if (!cities.length) { el.innerHTML = '<div class="empty">No theshou.com city in this country.</div>'; return; }
+  const dayLbl = ds => new Date(ds + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+  el.innerHTML = cities.map(c => {
+    const ints = (c.by_interest || []).map(x => x.interest);
+    const worst = (c.by_interest || []).filter(x => x.gap_days > 0).slice(0, 4)
+      .map(x => `${escapeHtml(x.interest)} <b>${fmt(x.gap_days)}</b>/${fmt(c.days.length)} days`).join(' · ') || 'no gaps';
+    return `<h4 style="margin:12px 0 4px">${escapeHtml(c.city)} <span class="muted">(${escapeHtml(c.country)}) · ${fmt(c.gap_count)} of ${fmt(c.cells)} cells under ${min} · ${worst}</span></h4>
+      <table class="gap"><thead><tr><th>Interest</th>${c.days.map(ds => `<th class="num">${escapeHtml(dayLbl(ds))}</th>`).join('')}</tr></thead><tbody>
+      ${ints.map(i => `<tr><td>${escapeHtml(i)}</td>${(c.grid[i] || []).map(n => `<td class="num ${n === 0 ? 'g0' : n < min ? 'g1' : ''}">${fmt(n)}</td>`).join('')}</tr>`).join('')}
+      <tr><td class="muted">all events</td>${(c.total || []).map(n => `<td class="num muted">${fmt(n)}</td>`).join('')}</tr></tbody></table>`;
+  }).join('');
+}
+document.getElementById('gap-country').addEventListener('change', () => { loadGaps(); });
+
 // AI usage (backend api/_shared/ai-meter.js → admin_ai_usage): daily counters kept
 // in Redis — searches by kind, and Gemini calls / tokens per model from search.
 async function loadAiUsage() {
@@ -1814,7 +1852,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadAiUsage(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
