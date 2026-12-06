@@ -17,6 +17,21 @@ const FIXTURES = {
     grid: { concerts: [6, 2, 0, 5, 9, 7, 1], theatre: [8, 8, 8, 8, 8, 8, 8] }, total: [20, 12, 9, 15, 22, 18, 6],
     gaps: [{ day: today, interest: 'concerts', n: 0 }], gap_count: 3, cells: 14, by_interest: [{ interest: 'concerts', gap_days: 3, in_season: true }, { interest: 'theatre', gap_days: 0, in_season: true }] }] },
   admin_ai_usage: { available: true, days: [{ day: today, searches: { search: 120, search_cached: 40, 'search_abroad:GB': 3 }, models: { 'gemini-3.5-flash-lite': { calls: 80, in: 400000, out: 20000 } } }], sample: [] },
+  admin_countries: ['BE', 'FR', 'GB'],
+  admin_sources_overview: { days: [today], sources: [
+    { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
+    { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
+  admin_venue_submissions: { pending: [], decided: [
+    { venue_name: 'Salle Test', city: 'Paris', country_code: 'FR', collect: true, status: 'approved', reviewed_at: new Date().toISOString(), source_slug: 'feed_salle_test' },
+    { venue_name: 'Zaal Test', city: 'Gent', country_code: 'BE', collect: false, status: 'rejected', reviewed_at: new Date().toISOString() }] },
+};
+// The country picker (backend api/_shared/admin-country.js): with args.country the backend answers that
+// country only. These mimic it, so picking France must show France's rows on every panel.
+const BY_COUNTRY = {
+  admin_sources_overview: cc => ({ ...FIXTURES.admin_sources_overview, country: cc, sources: FIXTURES.admin_sources_overview.sources.filter(r => r.country === cc) }),
+  admin_venue_submissions: cc => ({ pending: [], decided: FIXTURES.admin_venue_submissions.decided.filter(s => s.country_code === cc), country: cc }),
+  admin_ai_usage: cc => ({ available: true, country: cc, per_country: true, sample: [],
+    days: [{ day: today, searches: { ['search_abroad:' + cc]: 7, ['search_abroad_ai:' + cc]: 5, ['search_abroad_capped:' + cc]: 1 }, models: {} }] }),
 };
 
 function serve() {
@@ -36,7 +51,7 @@ function serve() {
   const base = `http://127.0.0.1:${srv.address().port}`;
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  const errors = [], calls = new Set();
+  const errors = [], calls = new Set(), countryCalls = new Set();
   page.on('pageerror', e => errors.push('page error: ' + e.message));
   page.on('console', m => {
     if (m.type() !== 'error') return;
@@ -48,9 +63,11 @@ function serve() {
     const u = route.request().url();
     if (u.startsWith(base) || /^https:\/\/(unpkg\.com|cdn\.jsdelivr\.net)\//.test(u)) return route.continue();   // the page + its libraries
     if (u.includes('/api/admin-rpc')) {
-      let fn = ''; try { fn = JSON.parse(route.request().postData() || '{}').fn || ''; } catch (_) {}
+      let fn = '', args = {}; try { const b = JSON.parse(route.request().postData() || '{}'); fn = b.fn || ''; args = b.args || {}; } catch (_) {}
       calls.add(fn);
-      const data = Object.prototype.hasOwnProperty.call(FIXTURES, fn) ? FIXTURES[fn] : [];
+      const cc = args.country || (fn === 'admin_coverage_gaps' && args.p_country) || null;
+      if (cc) countryCalls.add(`${fn}:${cc}`);
+      const data = cc && BY_COUNTRY[fn] ? BY_COUNTRY[fn](cc) : Object.prototype.hasOwnProperty.call(FIXTURES, fn) ? FIXTURES[fn] : [];
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
     }
     if (/\.supabase\.co\/rest\//.test(u))   // the panels' public (anon) reads: empty lists, count 0
@@ -65,9 +82,27 @@ function serve() {
     ['Coverage per country: a table', async () => (await page.$$('#cov-countries table tr')).length >= 2],
     ['Coverage gaps: a grid with red cells', async () => (await page.$$('#gap-cities td.g0')).length >= 1],
     ['AI usage: a table', async () => (await page.$$('#ai-searches table tr')).length >= 2],
+    ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
   ];
   const rows = [];
   for (const [name, fn] of checks) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
+  // Country picker: France, then back to Belgium (plan I5 "Belgium and France one after the other on each panel").
+  const pick = async cc => { await page.selectOption('#countryPicker', cc); await page.waitForTimeout(1200); };
+  const frChecks = [
+    ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'BE,FR,GB'],
+    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: Sources shows the French feed only', async () => (await page.$$eval('#tbl-runs tr.src-row', t => t.map(x => x.dataset.src))).join() === 'feed_paris_x'],
+    ['France: AI usage per-country table', async () => /guest pages in France/.test(await page.textContent('#ai-searches')) && (await page.$$('#ai-searches table tr')).length >= 2],
+    ['France: submissions of France only', async () => { const t = await page.textContent('#vs-list'); return /Salle Test/.test(t) && !/Zaal Test/.test(t); }],
+    ['France: Coverage gaps set to France', async () => (await page.inputValue('#gap-country')) === 'FR'],
+  ];
+  try { await pick('FR'); } catch (e) { errors.push('picking France failed: ' + e.message); }
+  for (const [name, fn] of frChecks) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
+  try { await pick('BE'); } catch (e) { errors.push('picking Belgium again failed: ' + e.message); }
+  for (const [name, fn] of [
+    ['Belgium again: both sources and the full AI table', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && /Cached/.test(await page.textContent('#ai-searches'))],
+    ['Belgium again: Coverage gaps back to all cities', async () => (await page.inputValue('#gap-country')) === ''],
+  ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   await browser.close(); srv.close();
   const failed = rows.filter(r => !r[0]).length + errors.length;
   const out = `### Admin render check — ${failed ? failed + ' failed' : 'all passed'} (${calls.size} admin calls answered from fixtures)\n\n`

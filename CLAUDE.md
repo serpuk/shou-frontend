@@ -53,6 +53,9 @@ credentials, or personal data.
   `.github/nightly/admin-render.js` serves the repo locally, opens `admin/index.html` with a fake token and answers every
   admin-rpc call from FIXTURES (Supabase anon reads → empty lists): fails on a page error, `reload failed`, or a key panel
   (Coverage, Coverage gaps, AI usage) without its table. A new admin panel = a fixture + a check there (definition of done).
+  **Country picker** (2026-12-06, topbar `#countryPicker`, list from `admin_countries`): Belgium = every panel as before;
+  another country sends `country` to Sources, AI usage (per-country table; tokens + sample not per country), Event
+  submissions and Coverage gaps (sets `#gap-country`). The render check picks France, then Belgium again.
   The app (`index.html`) still has no nightly render check. `middleware.js` logs only errors (2026-12-05).
 - `fetchEvts()` rebuilds the global `all` array — re-add lazily loaded events after it.
 - Display-side de-duplication (`dedupeByContent`, `collapseSeries`) folds same-title

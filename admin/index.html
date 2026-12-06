@@ -98,6 +98,11 @@
   }
   .range-btn:hover { background: var(--bg-hover); color: var(--text); }
   .range-btn.on { background: var(--bg); color: var(--blue); box-shadow: var(--shadow); }
+  .country-picker {
+    background: var(--bg-soft); color: var(--text); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); font-family: 'Roboto', sans-serif; font-size: 12px; font-weight: 500;
+    padding: 6px 8px; margin-left: 8px; cursor: pointer;
+  }
   .topbar-meta {
     display: flex; align-items: center; gap: 12px;
     font-family: 'Roboto', sans-serif; font-size: 12px; color: var(--text-2);
@@ -346,6 +351,10 @@
     <button class="range-btn"     data-range="90">90D</button>
     <button class="range-btn"     data-range="all">ALL</button>
   </div>
+  <select id="countryPicker" class="country-picker" aria-label="Country for Sources, AI usage, Event submissions and Coverage gaps"
+          title="Country for Sources, AI usage, Event submissions and Coverage gaps (Belgium = everything, as before)">
+    <option value="BE">Belgium</option>
+  </select>
   <div class="topbar-meta">
     <span id="lastLoaded">—</span>
     <button class="refresh-btn" id="refreshBtn" onclick="reloadAll()">⟲ Refresh</button>
@@ -641,6 +650,30 @@ function showGate() {
   document.getElementById('gate').classList.remove('gone');
   setTimeout(() => document.getElementById('gateInput')?.focus(), 100);
 }
+// Country picker (backend api/_shared/admin-country.js): Belgium = the panels' answers exactly as before;
+// another country narrows Sources, AI usage, Event submissions and Coverage gaps to it.
+let ADMIN_COUNTRY = 'BE';
+const ccArgs = () => (ADMIN_COUNTRY !== 'BE' ? { country: ADMIN_COUNTRY } : {});
+const countryName = cc => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; } };
+const ccNote = () => (ADMIN_COUNTRY !== 'BE' ? ` · ${countryName(ADMIN_COUNTRY)} only` : '');
+async function loadCountries() {
+  const sel = document.getElementById('countryPicker');
+  const res = await adminRpc('admin_countries');
+  const list = Array.isArray(res.data) && res.data.length ? res.data : ['BE'];
+  sel.innerHTML = list.filter(cc => /^[A-Z]{2}$/.test(cc))
+    .map(cc => `<option value="${escapeHtml(cc)}"${cc === ADMIN_COUNTRY ? ' selected' : ''}>${escapeHtml(countryName(cc))}</option>`).join('');
+}
+function setGapCountry() {
+  const g = document.getElementById('gap-country');
+  if (ADMIN_COUNTRY === 'BE') { g.value = ''; return; }
+  if (![...g.options].some(o => o.value === ADMIN_COUNTRY)) g.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(ADMIN_COUNTRY)}">${escapeHtml(countryName(ADMIN_COUNTRY))}</option>`);
+  g.value = ADMIN_COUNTRY;
+}
+document.getElementById('countryPicker').addEventListener('change', e => {
+  ADMIN_COUNTRY = /^[A-Z]{2}$/.test(e.target.value) ? e.target.value : 'BE';
+  setGapCountry();
+  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage()]).catch(err => console.error('country reload failed:', err));
+});
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
   const tok = adminToken();
@@ -1466,9 +1499,9 @@ const srcOpen = new Set();
 async function loadIngestion() {
   if (!sb) return;
   const el = document.getElementById('tbl-runs');
-  const res = await safeQuery('sources overview', () => adminRpc('admin_sources_overview', { p_since: rangeStartISO() }));
+  const res = await safeQuery('sources overview', () => adminRpc('admin_sources_overview', { p_since: rangeStartISO(), ...ccArgs() }));
   srcData = res.data;
-  if (!srcData || !srcData.sources?.length) { el.innerHTML = '<div class="empty">no runs yet</div>'; document.getElementById('src-chips').innerHTML = ''; return; }
+  if (!srcData || !srcData.sources?.length) { el.innerHTML = `<div class="empty">${ADMIN_COUNTRY !== 'BE' ? `no source for ${escapeHtml(countryName(ADMIN_COUNTRY))} yet` : 'no runs yet'}</div>`; document.getElementById('src-chips').innerHTML = ''; return; }
   renderSources();
 }
 function renderSources() {
@@ -1481,7 +1514,7 @@ function renderSources() {
   document.getElementById('src-chips').innerHTML = chips.map(([k, label]) => `<button type="button" class="src-chip${srcFilter === k ? ' on' : ''}" data-f="${k}">${label}</button>`).join('');
   const held = (srcData.collect_countries || []).map(c => `${c.country} ${fmt(c.records)}`).join(' · ');
   document.getElementById('src-meta').textContent = (problems ? `${problems} need${problems === 1 ? 's' : ''} attention · click a row for its runs` : 'all healthy · click a row for its runs')
-    + (held ? ` · collected for theshou.com: ${held}` : '');
+    + (held ? ` · collected for theshou.com: ${held}` : '') + ccNote();
   const rows = all.filter(r => srcFilter === 'all' ? true : srcFilter === 'problems' ? SRC_PROBLEM.has(r.health) : r.type === srcFilter);
   const every = h => h >= 22 && h <= 26 ? 'daily' : h >= 44 ? `every ${Math.round(h / 24)} d` : `every ${h} h`;
   const spark = vals => { const v = (vals || []).filter(x => x != null); const pts = sparkPath(v); return pts ? `<svg class="src-spark" width="80" height="24" viewBox="0 0 80 24" aria-hidden="true"><polyline points="${pts}"/></svg>` : '<span class="muted">—</span>'; };
@@ -1591,15 +1624,27 @@ document.getElementById('gap-country').addEventListener('change', () => { loadGa
 // in Redis — searches by kind, and Gemini calls / tokens per model from search.
 async function loadAiUsage() {
   const sEl = document.getElementById('ai-searches'), mEl = document.getElementById('ai-models');
-  const res = await adminRpc('admin_ai_usage', { p_days: 14 });
+  const res = await adminRpc('admin_ai_usage', { p_days: 14, ...ccArgs() });
   if (res.error || !res.data) {
     const msg = `<div class="empty">Couldn't load AI usage: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`;
     sEl.innerHTML = msg; mEl.innerHTML = msg; return;
   }
   if (!res.data.available) { sEl.innerHTML = mEl.innerHTML = '<div class="empty">Redis (Upstash) is not configured, so nothing is counted.</div>'; return; }
   const days = (res.data.days || []).filter(d => Object.keys(d.searches).length || Object.keys(d.models).length);
-  if (!days.length) { sEl.innerHTML = mEl.innerHTML = '<div class="empty">Nothing counted yet: counting started 2026-11-11.</div>'; return; }
   const v = (o, k) => o[k] || 0;
+  // One country abroad (country picker): its own counters only — searches from guest pages there, AI picks, over cap.
+  // Gemini tokens are counted per model, not per country, and the sample is the visitor's IP country: not shown.
+  if (res.data.per_country) {
+    const cc = res.data.country || ADMIN_COUNTRY, name = escapeHtml(countryName(cc));
+    sEl.innerHTML = days.length ? `<table><thead><tr><th>Day</th><th class="num">Searches from guest pages in ${name}</th><th class="num">AI pick</th><th class="num">Over the daily AI cap</th></tr></thead><tbody>${days.map(d =>
+      `<tr><td>${escapeHtml(d.day)}</td><td class="num">${fmt(v(d.searches, 'search_abroad:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_ai:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_capped:' + cc))}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty">No search counted for ${name} yet.</div>`;
+    mEl.innerHTML = '<div class="empty">Gemini tokens are counted per model, not per country — pick Belgium to see them all.</div>';
+    document.getElementById('ai-sample-sum').innerHTML = '<div class="empty">The live-search sample is by visitor, not by country — pick Belgium to see it.</div>';
+    document.getElementById('ai-sample').innerHTML = '';
+    return;
+  }
+  if (!days.length) { sEl.innerHTML = mEl.innerHTML = '<div class="empty">Nothing counted yet: counting started 2026-11-11.</div>'; return; }
   sEl.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Searches</th><th class="num">Cached</th><th class="num">Live (AI)</th>
     <th class="num">Prefetch (typing)</th><th class="num">Near me</th>
     <th class="num">Anonymous</th><th class="num">Signed in</th><th class="num">App</th><th class="num">Hotels</th><th class="num">Apartments</th><th class="num">Saved-search matcher</th><th class="num">Rank on Flash / failed</th><th class="cities">Abroad: searches (AI pick · over cap)</th></tr></thead><tbody>${days.map(d => {
@@ -1648,7 +1693,7 @@ function renderAiSample(rows) {
 
 async function loadSubmissions() {
   const el = document.getElementById('vs-list');
-  const res = await adminRpc('admin_venue_submissions');
+  const res = await adminRpc('admin_venue_submissions', ccArgs());
   if (res.error) {
     el.innerHTML = /venue_submissions/.test(res.error.message || '')
       ? '<div class="empty">Not set up yet — run schema-venue-submissions.sql in Supabase.</div>'
@@ -1690,7 +1735,7 @@ function vsCard(s) {
 function renderSubmissions() {
   const el = document.getElementById('vs-list');
   const { pending = [], decided = [] } = vsData || {};
-  document.getElementById('vs-meta').textContent = pending.length ? `${pending.length} to review · approve = trial import at the next daily venue-feed run` : 'nothing to review';
+  document.getElementById('vs-meta').textContent = (pending.length ? `${pending.length} to review · approve = trial import at the next daily venue-feed run` : 'nothing to review') + ccNote();
   const recent = decided.length ? `<div style="margin-top:14px"><div class="panel-meta" style="margin-bottom:6px">Recently decided</div><div class="src-wrap"><table><thead><tr><th>Venue</th><th>Decision</th><th>When</th><th>Feed source</th><th>Note</th></tr></thead><tbody>${decided.map(d =>
     `<tr><td>${escapeHtml(d.venue_name)} <span class="muted">${escapeHtml([d.city, d.country_code].filter(Boolean).join(', '))}</span>${d.collect ? ' <span class="vs-note">theshou.com</span>' : ''}</td><td><span class="pill ${d.status === 'approved' ? 'ok' : 'neutral'}">${escapeHtml(d.status)}</span></td><td class="muted">${ago(d.reviewed_at)}</td><td class="mono">${escapeHtml(d.source_slug || '—')}</td><td class="muted">${escapeHtml(d.review_note || '')}</td></tr>`).join('')}</tbody></table></div></div>` : '';
   el.innerHTML = (pending.length ? pending.map(vsCard).join('') : '<div class="empty">No calendars waiting for review.</div>') + recent;
@@ -1995,6 +2040,7 @@ function boot() {
     });
   });
   reloadAll();
+  loadCountries().catch(err => console.error('countries failed:', err));
 }
 
 document.addEventListener('DOMContentLoaded', () => {
