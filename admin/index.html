@@ -515,6 +515,10 @@
     <div class="panel-head"><div class="panel-title">Gemini calls &amp; tokens (search only)</div><div class="panel-meta">output includes thinking · Google's spend page counts Pacific days</div></div>
     <div id="ai-models" class="loading">loading…</div>
   </div>
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Gemini calls &amp; tokens — ingest jobs (Fly)</div><div class="panel-meta" id="ai-ingest-meta">per country per Brussels day · categories, tags, activity judge, ODWB triage, translations</div></div>
+    <div id="ai-ingest" class="loading">loading…</div>
+  </div>
 
   <div class="panel" style="margin-bottom: 12px;">
     <div class="panel-head"><div class="panel-title">Live searches — who asks</div><div class="panel-meta">last 200 live (not cached) searches, kept 3 days · no IP stored</div></div>
@@ -1646,6 +1650,27 @@ function renderAiSample(rows) {
   }).join('')}</tbody></table>`;
 }
 
+// Ingest AI usage (backend api/_shared/ingest-ai-meter.js → admin_ingest_ai): the Fly jobs' Gemini calls + tokens per
+// country per Brussels day, by step. 'ALL' = the translation worker, which mixes countries in one call. Escaped throughout.
+const INGEST_STEP = { classify: 'categories', tags: 'tags', activities: 'activity judge', odwb: 'ODWB triage', translate: 'translations', other: 'other' };
+const ingestCountry = cc => cc === 'ALL' ? 'All countries (translations)' : cc === 'BE' ? 'Belgium'
+  : (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; } })();
+async function loadIngestAi() {
+  const el = document.getElementById('ai-ingest');
+  const res = await adminRpc('admin_ingest_ai', { p_days: 14 });
+  el.className = '';
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load ingest AI usage: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; return; }
+  if (!res.data.available) { el.innerHTML = '<div class="empty">Redis (Upstash) is not configured for this API, so nothing is read. On Fly each run still logs one "[ingest-ai]" line.</div>'; return; }
+  const rows = [];
+  for (const d of res.data.days || []) for (const c of d.countries || []) rows.push({ day: d.day, ...c });
+  if (!rows.length) { el.innerHTML = '<div class="empty">Nothing counted yet: counting starts with the first ingest after this was deployed (and needs the Upstash secrets on Fly).</div>'; return; }
+  el.innerHTML = `<table><thead><tr><th>Day</th><th>Country</th><th class="num">Calls</th><th class="cities">By step</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="cities">Models</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td>${escapeHtml(r.day)}</td><td>${escapeHtml(ingestCountry(r.country))}</td><td class="num">${fmt(r.calls)}</td>
+      <td class="cities">${Object.entries(r.steps || {}).map(([s, n]) => `${escapeHtml(INGEST_STEP[s] || s)} <b>${fmt(n)}</b>`).join(' · ') || '—'}</td>
+      <td class="num">${r.in ? fmt(r.in) : '—'}</td><td class="num">${r.out ? fmt(r.out) : '—'}</td>
+      <td class="cities muted">${Object.entries(r.models || {}).map(([m, u]) => `${escapeHtml(m)} ${fmt(u.calls)}`).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
+}
+
 async function loadSubmissions() {
   const el = document.getElementById('vs-list');
   const res = await adminRpc('admin_venue_submissions');
@@ -1852,7 +1877,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
