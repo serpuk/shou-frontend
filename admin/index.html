@@ -666,6 +666,11 @@ async function loadCountries() {
   const list = Array.isArray(res.data) && res.data.length ? res.data : ['BE'];
   sel.innerHTML = list.filter(cc => /^[A-Z]{2}$/.test(cc))
     .map(cc => `<option value="${escapeHtml(cc)}"${cc === ADMIN_COUNTRY ? ' selected' : ''}>${escapeHtml(countryName(cc))}</option>`).join('');
+  // Coverage gaps' own picker: every country abroad from the same list (the Netherlands appeared on 7 Dec).
+  const g = document.getElementById('gap-country'), keep = g.value;
+  g.innerHTML = '<option value="">All cities abroad</option>' + list.filter(cc => /^[A-Z]{2}$/.test(cc) && cc !== 'BE')
+    .map(cc => `<option value="${escapeHtml(cc)}">${escapeHtml(countryName(cc))}</option>`).join('');
+  g.value = [...g.options].some(o => o.value === keep) ? keep : '';
 }
 function setGapCountry() {
   const g = document.getElementById('gap-country');
@@ -1611,8 +1616,11 @@ async function loadGaps() {
   meta.textContent = `a gap = fewer than ${min} events in a city on a day for an interest · next ${d.days || 7} days · ${fmt(d.read || 0)} events read`;
   const cities = d.cities || [];
   if (!cities.length) { el.innerHTML = '<div class="empty">No theshou.com city in this country.</div>'; return; }
+  // Belgium picked at the top: the gap report covers theshou.com cities only, so say what this list is.
+  const note = ADMIN_COUNTRY === 'BE' && !cc
+    ? '<div class="empty" style="text-align:left;padding:4px 0 8px">Belgium isn\'t in the gap report (theshou.com cities only), so this shows every city abroad. Pick a country above to narrow it.</div>' : '';
   const dayLbl = ds => new Date(ds + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
-  el.innerHTML = cities.map(c => {
+  el.innerHTML = note + cities.map(c => {
     const ints = (c.by_interest || []).map(x => x.interest);
     const worst = (c.by_interest || []).filter(x => x.gap_days > 0).slice(0, 4)
       .map(x => `${escapeHtml(x.interest)} <b>${fmt(x.gap_days)}</b>/${fmt(c.days.length)} days`).join(' · ') || 'no gaps';
