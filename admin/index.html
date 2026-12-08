@@ -264,6 +264,19 @@
   .pill.neutral { background: var(--bg-soft);     color: var(--text-2); border: 1px solid var(--border); }
   .pill.run     { background: var(--blue-light);  color: var(--blue); }
 
+  /* Country health card (a country abroad picked at the top; backend api/_shared/country-health.js) */
+  #country-health { margin-bottom: 24px; }
+  .ch-verdict { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 14px; }
+  .ch-verdict .pill { font-size: 13px; padding: 3px 12px; }
+  .ch-reasons { margin: 0 0 12px; padding-left: 18px; font-size: 13px; }
+  .ch-reasons li { margin: 3px 0; } .ch-reasons li.info { color: var(--text-2); }
+  .ch-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1100px) { .ch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px)  { .ch-grid { grid-template-columns: 1fr; } }
+  .ch-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .ch-box h5 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--text-2); }
+  .ch-big { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .ch-box ul { margin: 6px 0 0; padding-left: 16px; } .ch-box li { margin: 2px 0; }
   .src-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
   .src-chip {
     border: 1px solid var(--border); background: var(--bg-soft); color: var(--text-2);
@@ -351,7 +364,7 @@
     <button class="range-btn"     data-range="90">90D</button>
     <button class="range-btn"     data-range="all">ALL</button>
   </div>
-  <select id="countryPicker" class="country-picker" aria-label="Country for Sources, AI usage, Event submissions and Coverage gaps"
+  <select id="countryPicker" class="country-picker" aria-label="Country for Country health, Sources, AI usage, Event submissions and Coverage gaps"
           title="Country for Sources, AI usage, Event submissions and Coverage gaps (Belgium = everything, as before)">
     <option value="BE">Belgium</option>
   </select>
@@ -364,6 +377,11 @@
 <div class="diag" id="diag"><div id="diagBody"></div></div>
 
 <main>
+  <!-- Country health: shown only when a country abroad is picked at the top (a <section>, so .sec-head:first-of-type is unchanged) -->
+  <section id="country-health" hidden>
+    <div class="sec-head"><div class="sec-title" id="ch-title">Country health</div><div class="sec-meta" id="ch-meta">today · read-only</div></div>
+    <div class="panel"><div id="ch-body" class="loading">loading…</div></div>
+  </section>
   <div class="sec-head">
     <div class="sec-title">System health</div>
     <div class="sec-meta">live snapshot</div>
@@ -681,7 +699,7 @@ function setGapCountry() {
 document.getElementById('countryPicker').addEventListener('change', e => {
   ADMIN_COUNTRY = /^[A-Z]{2}$/.test(e.target.value) ? e.target.value : 'BE';
   setGapCountry();
-  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage()]).catch(err => console.error('country reload failed:', err));
+  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth()]).catch(err => console.error('country reload failed:', err));
 });
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
@@ -1599,6 +1617,52 @@ async function loadCoverage() {
     </tr>`).join('')}</tbody></table>`;
 }
 
+// Country health (backend api/_shared/country-health.js → admin_country_health): "is France healthy today?" — one
+// card for the country picked at the top, ABROAD only (Belgium's health is System health + Sources: the card hides).
+// Verdict + reasons, then feeds, events next 7 days vs the week before, gaps, today's AI, theshou.com pages. Escaped.
+const CH_PILL = { healthy: 'ok', watch: 'warn', unhealthy: 'err' };
+let chSeq = 0;
+async function loadCountryHealth() {
+  const sec = document.getElementById('country-health'), el = document.getElementById('ch-body');
+  const seq = ++chSeq;
+  if (ADMIN_COUNTRY === 'BE') { sec.hidden = true; return; }
+  const cc = ADMIN_COUNTRY, name = countryName(cc);
+  sec.hidden = false;
+  document.getElementById('ch-title').textContent = `Is ${name} healthy today?`;
+  el.className = 'loading'; el.textContent = 'loading…';
+  const res = await adminRpc('admin_country_health', { country: cc });
+  if (seq !== chSeq) return;   // the picker moved on meanwhile
+  el.className = '';
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load ${escapeHtml(name)}'s health: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; return; }
+  const d = res.data;
+  if (!d.abroad) { el.innerHTML = `<div class="empty">${escapeHtml(d.note || 'For countries abroad only.')}</div>`; return; }
+  document.getElementById('ch-meta').textContent = `${d.today ? `${cc} local day ${d.today}` : ''}${d.ai_day ? ` · AI counters: Brussels day ${d.ai_day}` : ''} · read-only`;
+  const na = '<span class="muted">couldn\'t read</span>';
+  const f = d.feeds, ev = d.events, g = d.gaps, ai = d.ai || {}, pg = d.pages || {};
+  const feedsBox = f ? `<div class="ch-big">${fmt(f.ok)} ok${f.failing ? ` · <span style="color:var(--red)">${fmt(f.failing)} failing</span>` : ''}${f.warn ? ` · ${fmt(f.warn)} stale` : ''}</div>
+      <div class="muted">${fmt(f.active)} running · ${fmt(f.off)} off</div>
+      ${(f.problems || []).length ? `<ul>${f.problems.map(p => `<li><span class="pill ${p.bucket === 'failing' ? 'err' : 'warn'}">${escapeHtml(p.health)}</span> ${escapeHtml(p.source)}${p.reason ? ` <span class="muted">— ${escapeHtml(p.reason)}</span>` : ''}</li>`).join('')}${f.more ? `<li class="muted">+${fmt(f.more)} more (Sources panel)</li>` : ''}</ul>` : ''}` : na;
+  const evBox = ev ? `<div class="ch-big">${fmt(ev.next7)}</div><div class="muted">${escapeHtml(ev.from || '')} – ${escapeHtml(ev.to || '')}</div>
+      <div>week before: <b>${fmt(ev.last7)}</b>${ev.change_pct != null ? ` <span class="pill ${ev.change_pct <= -50 ? 'err' : ev.change_pct <= -25 ? 'warn' : 'ok'}">${ev.change_pct > 0 ? '+' : ''}${fmt(ev.change_pct)}%</span>` : ''}</div>` : na;
+  const gapBox = g ? `<div class="ch-big">${fmt(g.count)} <span class="muted" style="font-size:13px">of ${fmt(g.cells)} cells (${fmt(g.share_pct)}%)</span></div>
+      <ul>${(g.cities || []).map(c => `<li>${escapeHtml(c.city)}: ${fmt(c.gap_count)}/${fmt(c.cells)}${(c.worst || []).length ? ` <span class="muted">· ${c.worst.map(w => `${escapeHtml(w.interest)} ${fmt(w.gap_days)}d`).join(' · ')}</span>` : ''}</li>`).join('') || '<li class="muted">no theshou.com city</li>'}</ul>` : na;
+  const s = ai.search || {}, ig = ai.ingest || {};
+  const aiBox = `<div>Search: ${s.available ? `<b>${fmt(s.searches)}</b> <span class="muted">(AI pick ${fmt(s.ai)} · over cap ${fmt(s.capped)})</span>` : '<span class="muted">not counted (no Redis)</span>'}</div>
+      <div>Ingest: ${ig.available ? `<b>${fmt(ig.calls)}</b> calls <span class="muted">${fmt(ig.in)} in / ${fmt(ig.out)} out${Object.keys(ig.steps || {}).length ? ' · ' + Object.entries(ig.steps).map(([k, n]) => `${escapeHtml(k)} ${fmt(n)}`).join(' · ') : ''}</span>` : '<span class="muted">not counted (no Redis)</span>'}</div>`;
+  const cp = pg.country_page || {};
+  const pagesBox = `<div>Country page: ${cp.ready ? '<span class="pill ok">READY</span>' : `<span class="pill warn">not yet</span> <span class="muted">${escapeHtml((cp.missing || []).join(' · '))}</span>`}</div>
+      <ul>${(pg.cities || []).map(c => `<li><a href="${/^https:\/\//.test(String(c.url || '')) ? escapeHtml(c.url) : '#'}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.name)}</a> ${c.events_next7 == null ? '' : `<span class="${c.thin ? 'pill warn' : 'muted'}">${fmt(c.events_next7)} events next 7 days</span>`}</li>`).join('') || '<li class="muted">no city page yet</li>'}</ul>`;
+  el.innerHTML = `<div class="ch-verdict"><span class="pill ${CH_PILL[d.verdict] || 'neutral'}">${escapeHtml(d.verdict || '?')}</span><b>${escapeHtml(name)}</b></div>
+    ${(d.reasons || []).length ? `<ul class="ch-reasons">${d.reasons.map(r => `<li class="${r.level === 'info' ? 'info' : ''}">${r.level === 'info' ? '' : `<span class="pill ${CH_PILL[r.level] || 'neutral'}">${escapeHtml(r.level)}</span> `}${escapeHtml(r.text)}</li>`).join('')}</ul>` : ''}
+    <div class="ch-grid">
+      <div class="ch-box" id="ch-feeds"><h5>Feeds</h5>${feedsBox}</div>
+      <div class="ch-box" id="ch-events"><h5>Events · next 7 days</h5>${evBox}</div>
+      <div class="ch-box" id="ch-gaps"><h5>Coverage gaps</h5>${gapBox}</div>
+      <div class="ch-box" id="ch-ai"><h5>AI today</h5>${aiBox}</div>
+      <div class="ch-box" id="ch-pages"><h5>theshou.com pages</h5>${pagesBox}</div>
+    </div>`;
+}
+
 // Coverage gaps (backend api/_shared/coverage-gaps.js → admin_coverage_gaps): per theshou.com city, the
 // next 7 local days × the interests its pages carry; a cell under the minimum (5) is a gap — where more
 // sources are needed. Red = none, amber = some but under the minimum. Escaped throughout.
@@ -1930,7 +1994,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
