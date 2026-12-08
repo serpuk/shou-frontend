@@ -34,6 +34,17 @@ const FIXTURES = {
 const BY_COUNTRY = {
   admin_sources_overview: cc => ({ ...FIXTURES.admin_sources_overview, country: cc, sources: FIXTURES.admin_sources_overview.sources.filter(r => r.country === cc) }),
   admin_venue_submissions: cc => ({ pending: [], decided: FIXTURES.admin_venue_submissions.decided.filter(s => s.country_code === cc), country: cc }),
+  // "Is France healthy today?" (backend api/_shared/country-health.js): asked only for a country abroad. A feed reason with
+  // markup checks the card escapes it.
+  admin_country_health: cc => ({ country: cc, abroad: true, today, ai_day: today, verdict: 'watch',
+    reasons: [{ level: 'watch', text: '1 of 3 feeds failing' }, { level: 'info', text: 'country page not ready: 2 more cities with 50+ events' }],
+    feeds: { total: 4, active: 3, ok: 2, warn: 0, failing: 1, off: 1, more: 0,
+      problems: [{ source: 'feed_paris_x', label: 'feed · collect · ' + cc, health: 'failed', bucket: 'failing', reason: '<img src=x onerror="window.__xss=1"> HTTP 500', last_started_at: new Date().toISOString() }] },
+    events: { next7: 410, last7: 400, change_pct: 3, from: today, to: days(7)[6], last_from: today, last_to: today },
+    gaps: { count: 20, cells: 56, share_pct: 36, cities: [{ city: 'paris', gap_count: 20, cells: 56, events: 300, worst: [{ interest: 'markets', gap_days: 7 }] }] },
+    ai: { search: { available: true, searches: 7, ai: 5, capped: 0 }, ingest: { available: true, calls: 12, in: 40000, out: 900, steps: { classify: 10, activities: 2 } } },
+    pages: { country_page: { ready: false, missing: ['2 more cities with 50+ events'], covered_cities: 1, sources: 16, events: 1200, top_cities: [] },
+      cities: [{ key: 'paris', name: 'Paris', url: 'https://theshou.com/paris', events_next7: 300, thin: false }] } }),
   admin_ai_usage: cc => ({ available: true, country: cc, per_country: true, sample: [],
     days: [{ day: today, searches: { ['search_abroad:' + cc]: 7, ['search_abroad_ai:' + cc]: 5, ['search_abroad_capped:' + cc]: 1 }, models: {} }] }),
 };
@@ -88,6 +99,7 @@ function serve() {
     ['Coverage gaps: a grid with red cells', async () => (await page.$$('#gap-cities td.g0')).length >= 1],
     ['AI usage: a table', async () => (await page.$$('#ai-searches table tr')).length >= 2],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
+    ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
   ];
   const rows = [];
   for (const [name, fn] of checks) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
@@ -95,7 +107,12 @@ function serve() {
   const pick = async cc => { await page.selectOption('#countryPicker', cc); await page.waitForTimeout(1200); };
   const frChecks = [
     ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'BE,FR,GB'],
-    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: country health card with verdict and five parts', async () => (await page.isVisible('#country-health'))
+      && /Is France healthy today\?/.test(await page.textContent('#ch-title')) && /watch/.test(await page.textContent('.ch-verdict'))
+      && (await page.$$('#ch-body .ch-box')).length === 5 && /410/.test(await page.textContent('#ch-events')) && /READY|not yet/.test(await page.textContent('#ch-pages'))],
+    ['France: country health escapes feed text', async () => (await page.$$('#ch-feeds img')).length === 0 && /<img src=x/.test(await page.textContent('#ch-feeds'))
+      && !(await page.evaluate(() => window.__xss))],
     ['France: Sources shows the French feed only', async () => (await page.$$eval('#tbl-runs tr.src-row', t => t.map(x => x.dataset.src))).join() === 'feed_paris_x'],
     ['France: AI usage per-country table', async () => /guest pages in France/.test(await page.textContent('#ai-searches')) && (await page.$$('#ai-searches table tr')).length >= 2],
     ['France: submissions of France only', async () => { const t = await page.textContent('#vs-list'); return /Salle Test/.test(t) && !/Zaal Test/.test(t); }],
@@ -107,6 +124,7 @@ function serve() {
   for (const [name, fn] of [
     ['Belgium again: both sources and the full AI table', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && /Cached/.test(await page.textContent('#ai-searches'))],
     ['Belgium again: Coverage gaps back to all cities', async () => (await page.inputValue('#gap-country')) === ''],
+    ['Belgium again: country health card hidden', async () => !(await page.isVisible('#country-health'))],
   ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   await browser.close(); srv.close();
   const failed = rows.filter(r => !r[0]).length + errors.length;

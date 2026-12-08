@@ -58,6 +58,11 @@ credentials, or personal data.
   **Country picker** (2026-12-06, topbar `#countryPicker`, list from `admin_countries`): Belgium = every panel as before;
   another country sends `country` to Sources, AI usage (per-country table; tokens + sample not per country), Event
   submissions and Coverage gaps (sets `#gap-country`). The render check picks France, then Belgium again.
+  **Country health** (2026-12-08, `#country-health` at the top of `<main>`, a `<section>` so `.sec-head:first-of-type` is
+  unchanged): "Is France healthy today?" — shown only when a country ABROAD is picked (`loadCountryHealth`,
+  `admin_country_health { country }`, backend `api/_shared/country-health.js`): verdict healthy / watch / unhealthy + reasons,
+  then feeds, events next 7 days vs the week before, coverage gaps, today's search + ingest AI, theshou.com pages. Belgium =
+  hidden, no call (its health is System health + Sources). Every field escaped (feed errors come from strangers' sites).
   The app (`index.html`) still has no nightly render check. `middleware.js` logs only errors (2026-12-05).
 - `fetchEvts()` rebuilds the global `all` array — re-add lazily loaded events after it.
 - Display-side de-duplication (`dedupeByContent`, `collapseSeries`) folds same-title
