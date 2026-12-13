@@ -46,7 +46,7 @@ const BY_COUNTRY = {
     pages: { country_page: { ready: false, missing: ['2 more cities with 50+ events'], covered_cities: 1, sources: 16, events: 1200, top_cities: [] },
       cities: [{ key: 'paris', name: 'Paris', url: 'https://theshou.com/paris', events_next7: 300, thin: false }] } }),
   admin_ai_usage: cc => ({ available: true, country: cc, per_country: true, sample: [],
-    days: [{ day: today, searches: { ['search_abroad:' + cc]: 7, ['search_abroad_ai:' + cc]: 5, ['search_abroad_capped:' + cc]: 1 }, models: {} }] }),
+    days: [{ day: today, searches: { ['search_abroad:' + cc]: 7, ['search_abroad_ai:' + cc]: 5, ['search_abroad_capped:' + cc]: 1, ['search_capped:' + cc]: 4 }, models: {} }] }),
 };
 
 function serve() {
@@ -115,6 +115,7 @@ function serve() {
       && !(await page.evaluate(() => window.__xss))],
     ['France: Sources shows the French feed only', async () => (await page.$$eval('#tbl-runs tr.src-row', t => t.map(x => x.dataset.src))).join() === 'feed_paris_x'],
     ['France: AI usage per-country table', async () => /guest pages in France/.test(await page.textContent('#ai-searches')) && (await page.$$('#ai-searches table tr')).length >= 2],
+    ['France: AI usage shows the anonymous cap count', async () => /Anonymous over cap/.test(await page.textContent('#ai-searches')) && (await page.$$eval('#ai-searches table tbody tr td', tds => tds.map(t => t.textContent.trim()))).includes('4')],
     ['France: submissions of France only', async () => { const t = await page.textContent('#vs-list'); return /Salle Test/.test(t) && !/Zaal Test/.test(t); }],
     ['France: Coverage gaps set to France', async () => (await page.inputValue('#gap-country')) === 'FR'],
   ];

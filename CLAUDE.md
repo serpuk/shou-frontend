@@ -33,6 +33,8 @@ credentials, or personal data.
   from the backend's Redis counters (`admin_ai_usage`, backend `api/_shared/ai-meter.js`); search only.
   Its last column (2026-12-03) = searches from guest pages ABROAD per country, with how many got the AI pick and how
   many hit that country's daily AI cap (backend `abroad-rank.js`: `search_abroad[_ai|_capped]:<CC>`).
+  + anonymous searches past the country's daily anonymous allowance (2026-12-13, backend `abroad-anon-cap.js`:
+  `search_capped:<CC>`), in both the all-countries cell and the per-country table ("Anonymous over cap").
   **Ingest AI usage** (`#ai-ingest`, 2026-12-06): the Fly jobs' Gemini calls + tokens per country per day, by step
   (`admin_ingest_ai`, backend `api/_shared/ingest-ai-meter.js`; "All countries (translations)" = the translation worker).
   **Coverage per country** (`#coverage`, 2026-12-03): events outside Belgium not over yet, per country, from the
