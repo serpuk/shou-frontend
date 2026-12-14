@@ -1712,8 +1712,8 @@ async function loadAiUsage() {
   // Gemini tokens are counted per model, not per country, and the sample is the visitor's IP country: not shown.
   if (res.data.per_country) {
     const cc = res.data.country || ADMIN_COUNTRY, name = escapeHtml(countryName(cc));
-    sEl.innerHTML = days.length ? `<table><thead><tr><th>Day</th><th class="num">Searches from guest pages in ${name}</th><th class="num">AI pick</th><th class="num">Over the daily AI cap</th></tr></thead><tbody>${days.map(d =>
-      `<tr><td>${escapeHtml(d.day)}</td><td class="num">${fmt(v(d.searches, 'search_abroad:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_ai:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_capped:' + cc))}</td></tr>`).join('')}</tbody></table>`
+    sEl.innerHTML = days.length ? `<table><thead><tr><th>Day</th><th class="num">Searches from guest pages in ${name}</th><th class="num">AI pick</th><th class="num">Over the daily AI cap</th><th class="num" title="Anonymous searches past the country's daily allowance (backend abroad-anon-cap.js, ABROAD_ANON_DAILY): they got the free word match">Anonymous over cap</th></tr></thead><tbody>${days.map(d =>
+      `<tr><td>${escapeHtml(d.day)}</td><td class="num">${fmt(v(d.searches, 'search_abroad:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_ai:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_abroad_capped:' + cc))}</td><td class="num">${fmt(v(d.searches, 'search_capped:' + cc))}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">No search counted for ${name} yet.</div>`;
     mEl.innerHTML = '<div class="empty">Gemini tokens are counted per model, not per country — pick Belgium to see them all.</div>';
     document.getElementById('ai-sample-sum').innerHTML = '<div class="empty">The live-search sample is by visitor, not by country — pick Belgium to see it.</div>';
@@ -1723,12 +1723,12 @@ async function loadAiUsage() {
   if (!days.length) { sEl.innerHTML = mEl.innerHTML = '<div class="empty">Nothing counted yet: counting started 2026-11-11.</div>'; return; }
   sEl.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Searches</th><th class="num">Cached</th><th class="num">Live (AI)</th>
     <th class="num">Prefetch (typing)</th><th class="num">Near me</th>
-    <th class="num">Anonymous</th><th class="num">Signed in</th><th class="num">App</th><th class="num">Hotels</th><th class="num">Apartments</th><th class="num">Saved-search matcher</th><th class="num">Rank on Flash / failed</th><th class="cities">Abroad: searches (AI pick · over cap)</th></tr></thead><tbody>${days.map(d => {
+    <th class="num">Anonymous</th><th class="num">Signed in</th><th class="num">App</th><th class="num">Hotels</th><th class="num">Apartments</th><th class="num">Saved-search matcher</th><th class="num">Rank on Flash / failed</th><th class="cities">Abroad: searches (AI pick · over AI cap · anonymous over cap)</th></tr></thead><tbody>${days.map(d => {
       const s = d.searches;
       // Searches from guest pages outside Belgium (backend abroad-rank.js): per country, how many got the AI pick
-      // and how many hit the country's daily AI cap (they got the free word match).
+      // and how many hit the country's daily AI cap or its anonymous allowance (abroad-anon-cap.js; both got the free word match).
       const abroad = Object.keys(s).filter(k => /^search_abroad:[A-Z]{2}$/.test(k)).map(k => k.slice(14)).sort()
-        .map(cc => `${escapeHtml(cc)} <b>${fmt(v(s, 'search_abroad:' + cc))}</b> <span class="muted">(${fmt(v(s, 'search_abroad_ai:' + cc))} · ${fmt(v(s, 'search_abroad_capped:' + cc))})</span>`)
+        .map(cc => `${escapeHtml(cc)} <b>${fmt(v(s, 'search_abroad:' + cc))}</b> <span class="muted">(${fmt(v(s, 'search_abroad_ai:' + cc))} · ${fmt(v(s, 'search_abroad_capped:' + cc))} · ${fmt(v(s, 'search_capped:' + cc))})</span>`)
         .join(' · ') || '—';
       return `<tr><td>${escapeHtml(d.day)}</td><td class="num">${fmt(v(s, 'search'))}</td><td class="num">${fmt(v(s, 'search_cached'))}</td><td class="num">${fmt(v(s, 'search') - v(s, 'search_cached'))}</td>
         <td class="num">${fmt(v(s, 'search_prefetch'))}</td><td class="num">${fmt(v(s, 'search_located'))}</td>
