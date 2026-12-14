@@ -342,6 +342,11 @@
   .bar-num .pct { color: var(--text-3); font-size: 11px; }
 
   footer { text-align: center; padding: 32px 24px 48px; color: var(--text-3); font-size: 12px; }
+  /* Traffic (admin_traffic) */
+  .tr-ai { padding: 4px 0 10px; color: var(--text-2); }
+  .tr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .tr-col h4 { margin: 0 0 6px; font-size: 13px; }
+  .tr-col td.cities { word-break: break-all; }
 </style>
 </head>
 <body>
@@ -530,6 +535,19 @@
     <div class="panel-head"><div class="panel-title">Coverage gaps</div><div class="panel-meta"><span id="gap-meta">—</span>
       <select id="gap-country" aria-label="Country" style="margin-left:8px"><option value="">All cities abroad</option><option value="GB">United Kingdom</option><option value="FR">France</option></select></div></div>
     <div id="gap-cities" class="loading">loading…</div>
+  </div>
+
+  <div class="sec-head" id="traffic"><div class="sec-title">Traffic</div><div class="sec-meta">our own cookieless counter · theshou.com pages + shou.be event pages · since 2026-12-14</div></div>
+
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Page views per day</div><div class="panel-meta"><span id="traffic-meta">a view = visible 4 s or a scroll / tap · bots dropped · no cookie, IP or user agent stored</span>
+      <select id="traffic-site" aria-label="Site" style="margin-left:8px"><option value="all">Both sites</option><option value="theshou.com">theshou.com</option><option value="shou.be">shou.be (event pages)</option></select>
+      <select id="traffic-days" aria-label="Days" style="margin-left:4px"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option><option value="90">90 days</option></select></div></div>
+    <div id="traffic-days-tbl" class="loading">loading…</div>
+  </div>
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Top pages, event pages and referrers</div><div class="panel-meta">referrer = the site's name only · AI assistants grouped</div></div>
+    <div id="traffic-top" class="loading">loading…</div>
   </div>
 
   <div class="sec-head" id="ai-usage"><div class="sec-title">AI usage (Gemini)</div><div class="sec-meta">searches and Gemini tokens per Brussels day · since 2026-11-11</div></div>
@@ -1790,6 +1808,31 @@ async function loadIngestAi() {
       <td class="cities muted">${Object.entries(r.models || {}).map(([m, u]) => `${escapeHtml(m)} ${fmt(u.calls)}`).join(' · ')}</td></tr>`).join('')}</tbody></table>`;
 }
 
+// Traffic (backend api/hit.js + api/_shared/hit-counter.js → admin_traffic { site, days }): page views counted by our own
+// cookieless script on theshou.com pages and shou.be event pages (Vercel Analytics still covers shou.be's other pages).
+// Paths and referrer hosts are sent by visitors' browsers: escaped throughout.
+async function loadTraffic() {
+  const el = document.getElementById('traffic-days-tbl'), top = document.getElementById('traffic-top');
+  const site = document.getElementById('traffic-site').value, days = Number(document.getElementById('traffic-days').value) || 14;
+  const res = await adminRpc('admin_traffic', { site, days });
+  el.className = ''; top.className = '';
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load traffic: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; top.innerHTML = ''; return; }
+  const d = res.data;
+  if (!d.available) { el.innerHTML = '<div class="empty">Redis (Upstash) is not configured for this API, so nothing is counted.</div>'; top.innerHTML = ''; return; }
+  if (!d.total) { el.innerHTML = '<div class="empty">No page views counted yet in this range (counting starts once the backend is deployed; HIT_COUNTER=0 switches it off).</div>'; top.innerHTML = ''; return; }
+  const both = site === 'all';
+  el.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Views</th>${both ? '<th class="num">theshou.com</th><th class="num">shou.be</th>' : ''}</tr></thead><tbody>${(d.days || []).map(r =>
+    `<tr><td>${escapeHtml(r.day)}</td><td class="num">${fmt(r.hits)}</td>${both ? `<td class="num">${fmt((r.sites || {})['theshou.com'] || 0)}</td><td class="num">${fmt((r.sites || {})['shou.be'] || 0)}</td>` : ''}</tr>`).join('')}
+    <tr><td><b>Total</b></td><td class="num"><b>${fmt(d.total)}</b></td>${both ? '<td></td><td></td>' : ''}</tr></tbody></table>`;
+  const list = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
+    `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.hits)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
+  const ai = d.ai || [];
+  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> views${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
+    <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`;
+}
+document.getElementById('traffic-site').addEventListener('change', () => loadTraffic().catch(err => console.error('traffic reload failed:', err)));
+document.getElementById('traffic-days').addEventListener('change', () => loadTraffic().catch(err => console.error('traffic reload failed:', err)));
+
 async function loadSubmissions() {
   const el = document.getElementById('vs-list');
   const res = await adminRpc('admin_venue_submissions', ccArgs());
@@ -1996,7 +2039,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }

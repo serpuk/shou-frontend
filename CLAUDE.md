@@ -37,6 +37,10 @@ credentials, or personal data.
   `search_capped:<CC>`), in both the all-countries cell and the per-country table ("Anonymous over cap").
   **Ingest AI usage** (`#ai-ingest`, 2026-12-06): the Fly jobs' Gemini calls + tokens per country per day, by step
   (`admin_ingest_ai`, backend `api/_shared/ingest-ai-meter.js`; "All countries (translations)" = the translation worker).
+  **Traffic** (`#traffic`, 2026-12-14, traffic-counter): page views from the backend's own cookieless counter (`admin_traffic`
+  `{ site, days }`, backend `api/hit.js` + `api/_shared/hit-counter.js`): theshou.com pages + shou.be event pages per day per site,
+  top pages / event pages / referrer hosts, AI assistants grouped. Site + range pickers. Paths and hosts come from visitors'
+  browsers: escaped. shou.be's other pages stay in Vercel Analytics. Render check: fixture `admin_traffic` + two checks.
   **Coverage per country** (`#coverage`, 2026-12-03): events outside Belgium not over yet, per country, from the
   backend's `admin_country_coverage` (`api/_shared/country-coverage.js`): READY / not yet (what's missing), upcoming,
   next 30 days, cities with 50+ events vs the threshold, sources, collect feeds (failing), cities, share with a map position

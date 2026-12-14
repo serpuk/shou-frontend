@@ -22,6 +22,12 @@ const FIXTURES = {
     gaps: [{ day: today, interest: 'concerts', n: 0 }], gap_count: 3, cells: 14, by_interest: [{ interest: 'concerts', gap_days: 3, in_season: true }, { interest: 'theatre', gap_days: 0, in_season: true }] }] },
   admin_ai_usage: { available: true, days: [{ day: today, searches: { search: 120, search_cached: 40, 'search_abroad:GB': 3 }, models: { 'gemini-3.5-flash-lite': { calls: 80, in: 400000, out: 20000 } } }], sample: [] },
   admin_countries: ['BE', 'FR', 'GB'],
+  // Traffic (backend api/_shared/hit-counter.js summarize): a path with markup checks the panel escapes visitor-sent text.
+  admin_traffic: { available: true, site: 'all', total: 57, days: [{ day: today, hits: 57, sites: { 'theshou.com': 40, 'shou.be': 17 } }],
+    top_pages: [{ path: 'theshou.com/london', hits: 22 }, { path: 'shou.be/e/*', hits: 17 }, { path: 'theshou.com/<img src=x onerror="window.__xss2=1">', hits: 1 }],
+    top_events: [{ path: 'shou.be/e/jazz-night-ab12', hits: 9 }],
+    top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
+    ai: [{ name: 'ChatGPT', hits: 12 }], ai_total: 12 },
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
@@ -98,6 +104,10 @@ function serve() {
     ['Coverage per country: a table', async () => (await page.$$('#cov-countries table tr')).length >= 2],
     ['Coverage gaps: a grid with red cells', async () => (await page.$$('#gap-cities td.g0')).length >= 1],
     ['AI usage: a table', async () => (await page.$$('#ai-searches table tr')).length >= 2],
+    ['Traffic: views per day, top lists, AI assistants', async () => (await page.$$('#traffic-days-tbl table tbody tr')).length === 2
+      && /theshou\.com\/london/.test(await page.textContent('#traffic-top')) && /AI assistants: 12/.test(await page.textContent('#traffic-top'))
+      && (await page.$$('#traffic-top .tr-col')).length === 3],
+    ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
     ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
   ];
