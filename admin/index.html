@@ -1452,7 +1452,9 @@ async function loadTransHealth() {
       }).join('') + `<div class="muted" style="font-size:11px;margin-top:6px;">of ${fmt(n(h.window_events))} events · missing ones show in their source language</div>`;
 
   const pending = n(h.pending), failed24 = n(h.failed_24h);
-  const stale = h.last_written_at && (Date.now() - Date.parse(h.last_written_at)) > 6 * 3600e3;
+  // "stalled?" only when work is WAITING (2026-12-15): with nothing queued, hours without a write are normal (the
+  // queue fills at the 06:00 / 12:00 UTC ingests). Stalled = jobs waiting and no write for 2 h (the worker runs every 30 min).
+  const stale = pending > 0 && (!h.last_written_at || (Date.now() - Date.parse(h.last_written_at)) > 2 * 3600e3);
   const stat = (label, value, cls) => `<div><div style="font-size:11px;color:var(--text-2);margin-bottom:4px;">${label}</div><div style="font-family:'Roboto Mono',monospace;font-size:20px;${cls ? `color:var(--${cls});` : ''}">${value}</div></div>`;
   jobsEl.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:24px;padding:8px 0 16px;border-bottom:1px solid var(--border);margin-bottom:12px;">
