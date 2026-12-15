@@ -383,6 +383,13 @@
   .needs a { color: var(--blue); cursor: pointer; text-decoration: none; }
   .needs.clear { color: var(--green); font-size: 13px; }
   @media (max-width: 600px) { .tabbar { padding: 0 8px; } .tab-tools { display: none; } }
+
+  /* What each section shows (2026-12-15): a tag beside its title — the picked country, or what it is fixed to. */
+  .cp-wrap { display: inline-flex; align-items: center; gap: 6px; }
+  .cp-lbl { font-size: 12px; color: var(--text-2); }
+  .scope-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 500;
+    vertical-align: middle; background: var(--bg-hover); color: var(--text-2); }
+  .scope-tag.cc { background: var(--blue-light); color: var(--blue); }
 </style>
 </head>
 <body>
@@ -405,10 +412,10 @@
     <button class="range-btn"     data-range="90">90D</button>
     <button class="range-btn"     data-range="all">ALL</button>
   </div>
-  <select id="countryPicker" class="country-picker" aria-label="Country for Country health, Sources, AI usage, Event submissions and Coverage gaps"
+  <label class="cp-wrap"><span class="cp-lbl">Country</span><select id="countryPicker" class="country-picker" aria-label="Country for Country health, Sources, AI usage, Event submissions and Coverage gaps"
           title="Country for Sources, AI usage, Event submissions and Coverage gaps (Belgium = everything, as before)">
     <option value="BE">Belgium</option>
-  </select>
+  </select></label>
   <div class="topbar-meta">
     <span id="lastLoaded">—</span>
     <button class="refresh-btn" id="refreshBtn" onclick="reloadAll()">⟲ Refresh</button>
@@ -768,7 +775,8 @@ function setGapCountry() {
 document.getElementById('countryPicker').addEventListener('change', e => {
   ADMIN_COUNTRY = /^[A-Z]{2}$/.test(e.target.value) ? e.target.value : 'BE';
   setGapCountry();
-  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth()]).catch(err => console.error('country reload failed:', err));
+  updateScopeTags();
+  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog()]).catch(err => console.error('country reload failed:', err));
 });
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
@@ -1338,8 +1346,8 @@ async function loadCatalog() {
   // rows, producing wildly wrong proportions on the line chart and category
   // doughnut. See migration_admin_dashboard_rpcs.sql.
   const [perDayRes, byCatRes] = await Promise.all([
-    safeQuery('events per day', () => adminRpc('admin_events_per_day', { p_since: sinceISO })),
-    safeQuery('events by category', () => adminRpc('admin_events_by_category', { p_since: sinceISO })),
+    safeQuery('events per day', () => adminRpc('admin_events_per_day', { p_since: sinceISO, ...ccArgs() })),
+    safeQuery('events by category', () => adminRpc('admin_events_by_category', { p_since: sinceISO, ...ccArgs() })),
   ]);
 
   // Day buckets: build a {day -> count} map from the RPC then read in
@@ -1355,7 +1363,7 @@ async function loadCatalog() {
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 7 }, grid: { display: false } }, y: { ticks: { precision: 0 }, grid: { color: '#f1f3f4' }, beginAtZero: true } }, interaction: { mode: 'index', intersect: false } }
   });
 
-  const srcRes = await safeQuery('event sources', () => adminRpc('admin_source_counts'));
+  const srcRes = await safeQuery('event sources', () => adminRpc('admin_source_counts', ccArgs()));
   // The RPC returns aggregated rows: [{source, unique_events}, ...]
   // We previously fetched raw event_sources rows and counted client-side, but
   // PostgREST's default max_rows=1000 silently truncated the result, making
@@ -1389,7 +1397,7 @@ async function loadCatalog() {
 
 async function loadTopVenues() {
   const today = new Date().toISOString().slice(0, 10);
-  const res = await safeQuery('top venues', () => adminRpc('admin_top_venues', { p_today: today, p_limit: 12 }));
+  const res = await safeQuery('top venues', () => adminRpc('admin_top_venues', { p_today: today, p_limit: 12, ...ccArgs() }));
   const top = (res.data || []).map(r => [r.venue_name || 'unknown', Number(r.events) || 0]);
   const el = document.getElementById('tbl-venues');
   if (!top.length) { el.innerHTML = '<div class="empty">no data</div>'; return; }
@@ -1401,7 +1409,7 @@ async function loadCatalogQuality() {
   const sevenDaysAgo = new Date(Date.now() - 7*86400000).toISOString();
   // One pass over upcoming events (admin_quality_counts) — six separate count
   // queries each scanned the 1 GB events table and hit the anon 3 s timeout.
-  const res = await safeQuery('quality', () => adminRpc('admin_quality_counts', { p_today: today, p_stale_before: sevenDaysAgo }));
+  const res = await safeQuery('quality', () => adminRpc('admin_quality_counts', { p_today: today, p_stale_before: sevenDaysAgo, ...ccArgs() }));
   const q = res.data || {};
   const n = k => res.error ? '—' : fmt(q[k] ?? 0);
   document.getElementById('tbl-quality').innerHTML = `<table><thead><tr><th>Signal</th><th class="num">Count</th></tr></thead><tbody>
@@ -2411,6 +2419,28 @@ function updateNeeds() {
   badge('badge-events', srcN);
 }
 layoutAdmin();
+
+// Section scope tags (2026-12-15): which sections follow the Country picker (blue tag = the picked country) and what
+// the others are fixed to. Keep in step with the panels' calls (ccArgs) and the backend (admin-rpc.js / admin-catalog.js).
+const SCOPE = {
+  'Country health': 'cc', 'System health': 'Belgium', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc',
+  'Translation pipeline': 'Belgium', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
+  'Audience': 'app.shou.be users', 'AI usage': 'cc',
+};
+function updateScopeTags() {
+  document.querySelectorAll('.sec-head').forEach(h => {
+    const title = (h.querySelector('.sec-title')?.childNodes[0]?.textContent || h.querySelector('.sec-title')?.textContent || '').trim();
+    const key = Object.keys(SCOPE).find(k => title.startsWith(k));
+    let tag = h.querySelector('.scope-tag');
+    if (!key) { if (tag) tag.remove(); return; }
+    if (!tag) { tag = document.createElement('span'); h.querySelector('.sec-title').appendChild(tag); }
+    const follows = SCOPE[key] === 'cc';
+    tag.className = 'scope-tag' + (follows ? ' cc' : '');
+    tag.textContent = follows ? countryName(ADMIN_COUNTRY) : SCOPE[key];
+    tag.title = follows ? 'Follows the Country picker at the top' : 'Not affected by the Country picker';
+  });
+}
+updateScopeTags();
 
 document.addEventListener('DOMContentLoaded', () => {
   if (adminToken()) boot();
