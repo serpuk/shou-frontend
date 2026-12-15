@@ -131,7 +131,7 @@ function serve() {
   const pick = async cc => { await page.selectOption('#countryPicker', cc); await page.waitForTimeout(1200); };
   const frChecks = [
     ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'BE,FR,GB'],
-    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health', 'admin_events_per_day', 'admin_events_by_category', 'admin_source_counts', 'admin_top_venues', 'admin_quality_counts'].every(f => countryCalls.has(`${f}:FR`))],
     ['France: country health card with verdict and five parts', async () => (await page.isVisible('#country-health'))
       && /Is France healthy today\?/.test(await page.textContent('#ch-title')) && /watch/.test(await page.textContent('.ch-verdict'))
       && (await page.$$('#ch-body .ch-box')).length === 5 && /410/.test(await page.textContent('#ch-events')) && /READY|not yet/.test(await page.textContent('#ch-pages'))],
@@ -141,6 +141,9 @@ function serve() {
     ['France: AI usage per-country table', async () => /guest pages in France/.test(await page.textContent('#ai-searches')) && (await page.$$('#ai-searches table tr')).length >= 2],
     ['France: AI usage shows the anonymous cap count', async () => /Anonymous over cap/.test(await page.textContent('#ai-searches')) && (await page.$$eval('#ai-searches table tbody tr td', tds => tds.map(t => t.textContent.trim()))).includes('4')],
     ['France: submissions of France only', async () => { const t = await page.textContent('#vs-list'); return /Salle Test/.test(t) && !/Zaal Test/.test(t); }],
+    ['France: scope tags — Catalog / Sources say France, Translations stays Belgium', async () => {
+      const tag = t => page.$eval(`.blk[data-title="${t}"] .scope-tag`, e => e.textContent + '|' + e.className).catch(() => '');
+      return /^France\|scope-tag cc/.test(await tag('Catalog')) && /^France\|/.test(await tag('Ingestion pipeline')) && /^Belgium\|scope-tag$/.test(await tag('Translation pipeline')); }],
     ['France: Coverage gaps set to France', async () => (await page.inputValue('#gap-country')) === 'FR'],
   ];
   try { await pick('FR'); } catch (e) { errors.push('picking France failed: ' + e.message); }
