@@ -23,7 +23,7 @@ const FIXTURES = {
   admin_ai_usage: { available: true, days: [{ day: today, searches: { search: 120, search_cached: 40, 'search_abroad:GB': 3 }, models: { 'gemini-3.5-flash-lite': { calls: 80, in: 400000, out: 20000 } } }], sample: [] },
   admin_countries: ['BE', 'FR', 'GB'],
   // Traffic (backend api/_shared/hit-counter.js summarize): a path with markup checks the panel escapes visitor-sent text.
-  admin_traffic: { available: true, site: 'all', total: 57, days: [{ day: today, hits: 57, sites: { 'theshou.com': 40, 'shou.be': 17 } }],
+  admin_traffic: { available: true, site: 'all', total: 57, total_visits: 21, days: [{ day: today, hits: 57, visits: 21, sites: { 'theshou.com': 40, 'shou.be': 17 }, site_visits: { 'theshou.com': 13, 'shou.be': 8 } }],
     top_pages: [{ path: 'theshou.com/london', hits: 22 }, { path: 'shou.be/e/*', hits: 17 }, { path: 'theshou.com/<img src=x onerror="window.__xss2=1">', hits: 1 }],
     top_events: [{ path: 'shou.be/e/jazz-night-ab12', hits: 9 }],
     top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
@@ -109,6 +109,10 @@ function serve() {
     ['Traffic: views per day, top lists, AI assistants', async () => (await page.$$('#traffic-days-tbl table tbody tr')).length === 2
       && /theshou\.com\/london/.test(await page.textContent('#traffic-top')) && /AI assistants: 12/.test(await page.textContent('#traffic-top'))
       && (await page.$$('#traffic-top .tr-col')).length === 3],
+    ['Traffic: visits beside views, a chart, the Visits / Page views switch', async () => /21/.test(await page.textContent('#traffic-days-tbl'))
+      && await page.evaluate(() => { const c = charts['chart-traffic']; if (!c) return false; const v = c.data.datasets.map(x => x.data[0]).join();
+        document.getElementById('traffic-metric').value = 'hits'; document.getElementById('traffic-metric').dispatchEvent(new Event('change'));
+        const h = charts['chart-traffic'].data.datasets.map(x => x.data[0]).join(); return v === '8,13' && h === '17,40'; })],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
     ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
