@@ -347,6 +347,42 @@
   .tr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
   .tr-col h4 { margin: 0 0 6px; font-size: 13px; }
   .tr-col td.cities { word-break: break-all; }
+
+  /* Tabs + collapsible sections (2026-12-15): the page is grouped into 4 tabs (layoutAdmin, end of the script); every
+     section and panel folds, the choice is remembered per browser. Ids and load functions are unchanged. */
+  .tabbar { position: sticky; top: 57px; z-index: 99; background: var(--bg); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 4px; padding: 0 24px; overflow-x: auto; }
+  .tab-btn { border: 0; background: none; font: inherit; font-size: 14px; color: var(--text-2); padding: 12px 14px 10px;
+    border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.on { color: var(--blue); border-bottom-color: var(--blue); font-weight: 500; }
+  .tab-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff;
+    font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; }
+  .tab-badge[hidden] { display: none; }
+  .tab-tools { margin-left: auto; display: flex; gap: 4px; }
+  .tab-tool { border: 1px solid var(--border); background: var(--bg); color: var(--text-2); font: inherit; font-size: 12px;
+    padding: 4px 10px; border-radius: 14px; cursor: pointer; white-space: nowrap; }
+  .tab-tool:hover { background: var(--bg-hover); }
+  .tab-pane[hidden] { display: none; }
+  .blk { margin-top: 28px; }
+  .tab-pane > .blk:first-child, .tab-pane > section:first-child + .blk { margin-top: 0; }
+  .blk > .sec-head { margin: 0 0 12px; cursor: pointer; user-select: none; }
+  .blk > .sec-head .sec-title::before { content: '▾'; display: inline-block; width: 18px; color: var(--text-3); transition: transform .15s; }
+  .blk.folded > .sec-head .sec-title::before { transform: rotate(-90deg); }
+  .blk.folded > .sec-head { margin-bottom: 0; }
+  .blk.folded > .blk-body { display: none; }
+  .panel-head.foldable { cursor: pointer; user-select: none; }
+  .panel-head.foldable .panel-title::before { content: '▾'; display: inline-block; width: 16px; color: var(--text-3); transition: transform .15s; }
+  .panel.folded > .panel-head.foldable .panel-title::before { transform: rotate(-90deg); }
+  .panel.folded > .panel-head.foldable { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+  .panel.folded > :not(.panel-head) { display: none !important; }
+  .needs { background: var(--bg-soft); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 20px; }
+  .needs-title { font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+  .needs ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .needs li { margin: 3px 0; }
+  .needs a { color: var(--blue); cursor: pointer; text-decoration: none; }
+  .needs.clear { color: var(--green); font-size: 13px; }
+  @media (max-width: 600px) { .tabbar { padding: 0 8px; } .tab-tools { display: none; } }
 </style>
 </head>
 <body>
@@ -378,6 +414,15 @@
     <button class="refresh-btn" id="refreshBtn" onclick="reloadAll()">⟲ Refresh</button>
   </div>
 </div>
+
+
+<nav class="tabbar" id="tabbar" role="tablist" aria-label="Admin sections">
+  <button class="tab-btn" role="tab" data-tab="today">Today <span class="tab-badge" id="badge-today" hidden></span></button>
+  <button class="tab-btn" role="tab" data-tab="events">Events &amp; sources <span class="tab-badge" id="badge-events" hidden></span></button>
+  <button class="tab-btn" role="tab" data-tab="visitors">Visitors &amp; AI</button>
+  <button class="tab-btn" role="tab" data-tab="business">Business</button>
+  <div class="tab-tools"><button class="tab-tool" type="button" data-fold="open">Expand all</button><button class="tab-tool" type="button" data-fold="close">Collapse all</button></div>
+</nav>
 
 <div class="diag" id="diag"><div id="diagBody"></div></div>
 
@@ -540,9 +585,11 @@
   <div class="sec-head" id="traffic"><div class="sec-title">Traffic</div><div class="sec-meta">our own cookieless counter · theshou.com pages + shou.be event pages · since 2026-12-14</div></div>
 
   <div class="panel" style="margin-bottom: 12px;">
-    <div class="panel-head"><div class="panel-title">Page views per day</div><div class="panel-meta"><span id="traffic-meta">a view = visible 4 s or a scroll / tap · bots dropped · no cookie, IP or user agent stored</span>
-      <select id="traffic-site" aria-label="Site" style="margin-left:8px"><option value="all">Both sites</option><option value="theshou.com">theshou.com</option><option value="shou.be">shou.be (event pages)</option></select>
+    <div class="panel-head"><div class="panel-title">Visits and page views per day</div><div class="panel-meta"><span id="traffic-meta">a view = visible 4 s or a scroll / tap · a visit = a view arriving from outside the site · bots dropped · no cookie, IP or user agent stored</span>
+      <select id="traffic-metric" aria-label="Chart shows" style="margin-left:8px"><option value="visits">Visits</option><option value="hits">Page views</option></select>
+      <select id="traffic-site" aria-label="Site" style="margin-left:4px"><option value="all">Both sites</option><option value="theshou.com">theshou.com</option><option value="shou.be">shou.be (event pages)</option></select>
       <select id="traffic-days" aria-label="Days" style="margin-left:4px"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option><option value="90">90 days</option></select></div></div>
+    <div class="chart-wrap" style="margin-bottom:12px"><canvas id="chart-traffic"></canvas></div>
     <div id="traffic-days-tbl" class="loading">loading…</div>
   </div>
   <div class="panel" style="margin-bottom: 12px;">
@@ -1821,15 +1868,42 @@ async function loadTraffic() {
   if (!d.available) { el.innerHTML = '<div class="empty">Redis (Upstash) is not configured for this API, so nothing is counted.</div>'; top.innerHTML = ''; return; }
   if (!d.total) { el.innerHTML = '<div class="empty">No page views counted yet in this range (counting starts once the backend is deployed; HIT_COUNTER=0 switches it off).</div>'; top.innerHTML = ''; return; }
   const both = site === 'all';
-  el.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Views</th>${both ? '<th class="num">theshou.com</th><th class="num">shou.be</th>' : ''}</tr></thead><tbody>${(d.days || []).map(r =>
-    `<tr><td>${escapeHtml(r.day)}</td><td class="num">${fmt(r.hits)}</td>${both ? `<td class="num">${fmt((r.sites || {})['theshou.com'] || 0)}</td><td class="num">${fmt((r.sites || {})['shou.be'] || 0)}</td>` : ''}</tr>`).join('')}
-    <tr><td><b>Total</b></td><td class="num"><b>${fmt(d.total)}</b></td>${both ? '<td></td><td></td>' : ''}</tr></tbody></table>`;
+  trafficData = d;
+  drawTrafficChart();
+  // Visits = views arriving from outside the site (backend hit-counter.js summarize; older backends send none → "—").
+  const hasV = d.total_visits != null;
+  const pair = (v, n) => `<td class="num">${hasV ? fmt(v || 0) : '—'}</td><td class="num">${fmt(n || 0)}</td>`;
+  el.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Visits</th><th class="num">Views</th>${both ? '<th class="num">theshou.com visits</th><th class="num">views</th><th class="num">shou.be visits</th><th class="num">views</th>' : ''}</tr></thead><tbody>${(d.days || []).map(r =>
+    `<tr><td>${escapeHtml(r.day)}</td>${pair(r.visits, r.hits)}${both ? pair((r.site_visits || {})['theshou.com'], (r.sites || {})['theshou.com']) + pair((r.site_visits || {})['shou.be'], (r.sites || {})['shou.be']) : ''}</tr>`).join('')}
+    <tr><td><b>Total</b></td><td class="num"><b>${hasV ? fmt(d.total_visits) : '—'}</b></td><td class="num"><b>${fmt(d.total)}</b></td>${both ? '<td></td><td></td><td></td><td></td>' : ''}</tr></tbody></table>`;
   const list = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
     `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.hits)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
   const ai = d.ai || [];
-  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> views${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
+  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
     <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`;
 }
+// The chart: one bar per day (oldest left), Visits or Page views, stacked by site when both sites are shown.
+let trafficData = null;
+function drawTrafficChart() {
+  const d = trafficData, cv = document.getElementById('chart-traffic');
+  if (!d || !cv) return;
+  let metric = document.getElementById('traffic-metric').value;
+  if (metric === 'visits' && d.total_visits == null) metric = 'hits';
+  const days = (d.days || []).slice().reverse();
+  const sites = [...new Set(days.flatMap(r => Object.keys(r.sites || {})))].sort();
+  const val = (r, s) => metric === 'visits' ? (s ? (r.site_visits || {})[s] : r.visits) : (s ? (r.sites || {})[s] : r.hits);
+  const COL = { 'theshou.com': '#1a73e8', 'shou.be': '#0d9488' };
+  const sets = sites.length > 1 ? sites.map(s => ({ label: s, data: days.map(r => val(r, s) || 0), backgroundColor: COL[s] || '#9334e6', borderWidth: 0, borderRadius: 2 }))
+    : [{ label: metric === 'visits' ? 'Visits' : 'Page views', data: days.map(r => val(r) || 0), backgroundColor: COL[sites[0]] || '#1a73e8', borderWidth: 0, borderRadius: 2 }];
+  killChart('chart-traffic');
+  charts['chart-traffic'] = new Chart(cv, {
+    type: 'bar',
+    data: { labels: days.map(r => r.day), datasets: sets },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: sets.length > 1, position: 'bottom' } },
+      scales: { x: { stacked: true, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f3f4' } } } },
+  });
+}
+document.getElementById('traffic-metric').addEventListener('change', drawTrafficChart);
 document.getElementById('traffic-site').addEventListener('change', () => loadTraffic().catch(err => console.error('traffic reload failed:', err)));
 document.getElementById('traffic-days').addEventListener('change', () => loadTraffic().catch(err => console.error('traffic reload failed:', err)));
 
@@ -2184,6 +2258,126 @@ function boot() {
   reloadAll();
   loadCountries().catch(err => console.error('countries failed:', err));
 }
+
+
+// ---- Tabs + folding (2026-12-15) --------------------------------------------------------------------------------
+// Groups the sections (a .sec-head and what follows it) into 4 tabs by their title, makes each section and panel
+// foldable, remembers the tab (URL #tab=… / localStorage) and folded parts, and builds the "Needs you" list + tab
+// badges from what the panels already show. Moves DOM nodes only: every id and load function stays as it was.
+const ADMIN_TABS = {
+  today: ['Country health', 'System health', 'Event submissions'],
+  events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country'],
+  visitors: ['Traffic', 'Audience', 'AI usage'],
+  business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage'],
+};
+// Long detail panels start folded (a visitor's own choice wins once made).
+const FOLDED_BY_DEFAULT = ['Catalog quality', '"Other" candidates', 'Translation cache', 'Recent searches', 'Live searches — who asks', 'Gemini calls & tokens (search only)'];
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} } };
+let ADMIN_TAB = 'today';
+function layoutAdmin() {
+  const main = document.querySelector('main');
+  if (!main || main.dataset.laid) return;
+  main.dataset.laid = '1';
+  const tb = document.querySelector('.topbar'), bar = document.getElementById('tabbar');
+  if (tb && bar) bar.style.top = tb.offsetHeight + 'px';
+  const blocks = [];
+  let cur = null;
+  for (const el of [...main.children]) {
+    if (el.tagName === 'SECTION') { blocks.push({ title: 'Country health', el, fixed: true }); cur = null; continue; }
+    if (el.classList.contains('sec-head')) {
+      const title = (el.querySelector('.sec-title')?.textContent || '').trim();
+      const blk = document.createElement('div'); blk.className = 'blk'; blk.dataset.title = title;
+      const body = document.createElement('div'); body.className = 'blk-body';
+      el.replaceWith(blk); blk.append(el, body);
+      cur = { title, el: blk, body }; blocks.push(cur); continue;
+    }
+    if (cur) cur.body.append(el);
+  }
+  const tabOf = t => Object.keys(ADMIN_TABS).find(k => ADMIN_TABS[k].some(x => t.startsWith(x))) || 'today';
+  const panes = {};
+  for (const k of Object.keys(ADMIN_TABS)) {
+    const pane = document.createElement('div'); pane.className = 'tab-pane'; pane.id = 'pane-' + k; pane.dataset.tab = k; pane.setAttribute('role', 'tabpanel');
+    if (k === 'today') { const n = document.createElement('div'); n.id = 'needs'; n.className = 'needs'; n.innerHTML = '<div class="needs-title">Needs you</div><div class="muted">checking…</div>'; pane.append(n); }
+    panes[k] = pane; main.append(pane);
+  }
+  const order = t => { const k = tabOf(t); const i = ADMIN_TABS[k].findIndex(x => t.startsWith(x)); return i < 0 ? 99 : i; };
+  for (const b of blocks.slice().sort((a, c) => order(a.title) - order(c.title))) panes[tabOf(b.title)].append(b.el);
+  // Folding: sections by their title, panels by theirs.
+  const folded = new Set(store.get('shou.admin.folded', null) || FOLDED_BY_DEFAULT.map(t => 'p:' + t));
+  const save = () => store.set('shou.admin.folded', [...folded]);
+  const setFold = (el, key, on) => { el.classList.toggle('folded', on); if (on) folded.add(key); else folded.delete(key); };
+  for (const blk of main.querySelectorAll('.blk')) {
+    const key = 's:' + blk.dataset.title, head = blk.querySelector(':scope > .sec-head');
+    head.setAttribute('role', 'button'); head.tabIndex = 0;
+    if (folded.has(key)) blk.classList.add('folded');
+    head.setAttribute('aria-expanded', String(!blk.classList.contains('folded')));
+    const flip = e => { if (e.target.closest('select, input, label, button, a')) return; setFold(blk, key, !blk.classList.contains('folded')); head.setAttribute('aria-expanded', String(!blk.classList.contains('folded'))); save(); resizeCharts(); };
+    head.addEventListener('click', flip);
+    head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(e); } });
+  }
+  for (const panel of main.querySelectorAll('.panel')) {
+    const head = panel.querySelector(':scope > .panel-head');
+    if (!head) continue;
+    const key = 'p:' + (head.querySelector('.panel-title')?.textContent || '').trim();
+    head.classList.add('foldable'); head.tabIndex = 0;
+    if (folded.has(key)) panel.classList.add('folded');
+    const flip = e => { if (e.target.closest('select, input, label, button, a')) return; setFold(panel, key, !panel.classList.contains('folded')); save(); resizeCharts(); };
+    head.addEventListener('click', flip);
+    head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(e); } });
+  }
+  document.querySelectorAll('.tab-tool').forEach(b => b.addEventListener('click', () => {
+    const on = b.dataset.fold === 'close';
+    panes[ADMIN_TAB].querySelectorAll('.blk').forEach(blk => { setFold(blk, 's:' + blk.dataset.title, on); blk.querySelector(':scope > .sec-head').setAttribute('aria-expanded', String(!on)); });
+    panes[ADMIN_TAB].querySelectorAll('.panel').forEach(p => { const h = p.querySelector(':scope > .panel-head.foldable'); if (h) setFold(p, 'p:' + (h.querySelector('.panel-title')?.textContent || '').trim(), on); });
+    save(); resizeCharts();
+  }));
+  document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  const fromHash = (location.hash.match(/tab=(\w+)/) || [])[1];
+  showTab(ADMIN_TABS[fromHash] ? fromHash : (ADMIN_TABS[store.get('shou.admin.tab', '')] ? store.get('shou.admin.tab', '') : 'today'), true);
+  // The "Needs you" list and the badges follow what the panels show (loads, refreshes, approvals).
+  let t = null;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(updateNeeds, 300); }).observe(main, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+}
+function resizeCharts() { requestAnimationFrame(() => Object.values(charts || {}).forEach(c => { try { c.resize(); } catch (_) {} })); }
+function showTab(k, quiet) {
+  ADMIN_TAB = k;
+  document.querySelectorAll('.tab-pane').forEach(p => { p.hidden = p.dataset.tab !== k; });
+  document.querySelectorAll('.tab-btn').forEach(b => { const on = b.dataset.tab === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  store.set('shou.admin.tab', k);
+  if (!quiet) { try { history.replaceState(null, '', '#tab=' + k); } catch (_) {} window.scrollTo(0, 0); }
+  resizeCharts();
+}
+function goTo(tab, id) {
+  showTab(tab);
+  const el = document.getElementById(id);
+  const blk = el && el.closest('.blk');
+  if (blk && blk.classList.contains('folded')) blk.querySelector(':scope > .sec-head').click();
+  if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+}
+function updateNeeds() {
+  const box = document.getElementById('needs');
+  if (!box) return;
+  const items = [];
+  const subs = document.querySelectorAll('#vs-list .vs-card').length;
+  if (subs) items.push(`<a data-go="today:submissions">${subs} event submission${subs === 1 ? '' : 's'} to review</a>`);
+  const srcN = +(((document.getElementById('src-meta') || {}).textContent || '').match(/^(\d+) needs? attention/) || [])[1] || 0;
+  if (srcN) items.push(`<a data-go="events:tbl-runs">${srcN} source${srcN === 1 ? '' : 's'} need${srcN === 1 ? 's' : ''} attention</a>`);
+  const bad = [...document.querySelectorAll('.health-dot.err, .health-dot.warn')];
+  for (const d of bad) {
+    const h = d.closest('.health'), label = h?.querySelector('.health-label')?.textContent || '', msg = h?.querySelector('.health-detail')?.textContent || '';
+    items.push(`<a data-go="today:${d.id}">${escapeHtml(label)}</a>: ${escapeHtml(msg)}`);
+  }
+  const ch = document.querySelector('#country-health:not([hidden]) .ch-verdict');
+  if (ch && !/healthy/i.test(ch.textContent)) items.push(`<a data-go="today:country-health">${escapeHtml(document.getElementById('ch-title')?.textContent || 'Country health')}</a> — ${escapeHtml(ch.textContent.trim())}`);
+  box.classList.toggle('clear', !items.length);
+  box.innerHTML = items.length ? `<div class="needs-title">Needs you</div><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>` : '✓ Nothing needs you right now';
+  box.querySelectorAll('a[data-go]').forEach(a => a.addEventListener('click', () => { const [tab, id] = a.dataset.go.split(':'); goTo(tab, id); }));
+  const badge = (id, n) => { const b = document.getElementById(id); if (!b) return; b.hidden = !n; b.textContent = n ? String(n) : ''; };
+  badge('badge-today', subs + bad.filter(d => d.classList.contains('err')).length);
+  badge('badge-events', srcN);
+}
+layoutAdmin();
 
 document.addEventListener('DOMContentLoaded', () => {
   if (adminToken()) boot();

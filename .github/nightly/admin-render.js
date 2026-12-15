@@ -23,7 +23,7 @@ const FIXTURES = {
   admin_ai_usage: { available: true, days: [{ day: today, searches: { search: 120, search_cached: 40, 'search_abroad:GB': 3 }, models: { 'gemini-3.5-flash-lite': { calls: 80, in: 400000, out: 20000 } } }], sample: [] },
   admin_countries: ['BE', 'FR', 'GB'],
   // Traffic (backend api/_shared/hit-counter.js summarize): a path with markup checks the panel escapes visitor-sent text.
-  admin_traffic: { available: true, site: 'all', total: 57, days: [{ day: today, hits: 57, sites: { 'theshou.com': 40, 'shou.be': 17 } }],
+  admin_traffic: { available: true, site: 'all', total: 57, total_visits: 21, days: [{ day: today, hits: 57, visits: 21, sites: { 'theshou.com': 40, 'shou.be': 17 }, site_visits: { 'theshou.com': 13, 'shou.be': 8 } }],
     top_pages: [{ path: 'theshou.com/london', hits: 22 }, { path: 'shou.be/e/*', hits: 17 }, { path: 'theshou.com/<img src=x onerror="window.__xss2=1">', hits: 1 }],
     top_events: [{ path: 'shou.be/e/jazz-night-ab12', hits: 9 }],
     top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
@@ -31,7 +31,9 @@ const FIXTURES = {
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
-  admin_venue_submissions: { pending: [], decided: [
+  admin_venue_submissions: { pending: [   // one waiting (Belgium view): the "Needs you" list and the Today badge show it
+    { id: 'vs-1', venue_name: 'Wachtzaal Test', city: 'Gent', country: 'Belgium', country_code: 'BE', verdict: 'green', kind: 'ics', feed_url: 'https://example.com/cal.ics',
+      contact_name: 'Test', contact_email: 'test@example.com', created_at: new Date().toISOString(), report: { events: 12, importable: true } }], decided: [
     { venue_name: 'Salle Test', city: 'Paris', country_code: 'FR', collect: true, status: 'approved', reviewed_at: new Date().toISOString(), source_slug: 'feed_salle_test' },
     { venue_name: 'Zaal Test', city: 'Gent', country_code: 'BE', collect: false, status: 'rejected', reviewed_at: new Date().toISOString() }] },
 };
@@ -107,6 +109,10 @@ function serve() {
     ['Traffic: views per day, top lists, AI assistants', async () => (await page.$$('#traffic-days-tbl table tbody tr')).length === 2
       && /theshou\.com\/london/.test(await page.textContent('#traffic-top')) && /AI assistants: 12/.test(await page.textContent('#traffic-top'))
       && (await page.$$('#traffic-top .tr-col')).length === 3],
+    ['Traffic: visits beside views, a chart, the Visits / Page views switch', async () => /21/.test(await page.textContent('#traffic-days-tbl'))
+      && await page.evaluate(() => { const c = charts['chart-traffic']; if (!c) return false; const v = c.data.datasets.map(x => x.data[0]).join();
+        document.getElementById('traffic-metric').value = 'hits'; document.getElementById('traffic-metric').dispatchEvent(new Event('change'));
+        const h = charts['chart-traffic'].data.datasets.map(x => x.data[0]).join(); return v === '8,13' && h === '17,40'; })],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
     ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
@@ -136,6 +142,18 @@ function serve() {
     ['Belgium again: both sources and the full AI table', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && /Cached/.test(await page.textContent('#ai-searches'))],
     ['Belgium again: Coverage gaps back to all cities', async () => (await page.inputValue('#gap-country')) === ''],
     ['Belgium again: country health card hidden', async () => !(await page.isVisible('#country-health'))],
+    // Tabs + folding (2026-12-15): 4 tabs, Today first; a section in another tab shows once its tab is picked.
+    ['tabs: 4, Today on, "Needs you" lists the submission to review', async () => (await page.$$('.tab-btn')).length === 4
+      && /Today/.test(await page.textContent('.tab-btn.on')) && /1 event submission to review/.test(await page.textContent('#needs'))
+      && +(await page.textContent('#badge-today')) >= 1
+      && !(await page.isVisible('#traffic-days-tbl'))],
+    ['tabs: Visitors & AI shows Traffic', async () => { await page.click('.tab-btn[data-tab="visitors"]'); await page.waitForTimeout(200);
+      return (await page.isVisible('#traffic-days-tbl')) && !(await page.isVisible('#vs-list')); }],
+    ['tabs: a section folds and unfolds', async () => { const h = '.blk[data-title="Traffic"] > .sec-head';
+      await page.click(h); const off = !(await page.isVisible('#traffic-days-tbl')); await page.click(h);
+      return off && (await page.isVisible('#traffic-days-tbl')); }],
+    ['tabs: every section landed in a tab', async () => (await page.$$eval('main > :not(.tab-pane)', els => els.length)) === 0
+      && (await page.$$('.tab-pane .blk')).length >= 13],
   ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   await browser.close(); srv.close();
   const failed = rows.filter(r => !r[0]).length + errors.length;
