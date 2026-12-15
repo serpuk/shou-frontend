@@ -527,7 +527,7 @@
       <div id="tbl-jobs" class="loading">loading…</div>
     </div>
     <div class="panel">
-      <div class="panel-head"><div class="panel-title">Translation cache</div><div class="panel-meta">reuse statistics</div></div>
+      <div class="panel-head"><div class="panel-title">Translation cache</div><div class="panel-meta">all countries · reuse statistics</div></div>
       <div id="cache-summary" class="loading">loading…</div>
     </div>
   </div>
@@ -776,7 +776,7 @@ document.getElementById('countryPicker').addEventListener('change', e => {
   ADMIN_COUNTRY = /^[A-Z]{2}$/.test(e.target.value) ? e.target.value : 'BE';
   setGapCountry();
   updateScopeTags();
-  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog()]).catch(err => console.error('country reload failed:', err));
+  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog(), loadTranslations()]).catch(err => console.error('country reload failed:', err));
 });
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
@@ -1431,7 +1431,7 @@ async function loadCatalogQuality() {
 // from different sources.
 async function loadOtherCandidates() {
   const today = new Date().toISOString().slice(0, 10);
-  const res = await safeQuery('other candidates', () => adminRpc('admin_other_candidates', { p_today: today, p_limit: 15 }));
+  const res = await safeQuery('other candidates', () => adminRpc('admin_other_candidates', { p_today: today, p_limit: 15, ...ccArgs() }));
   // Since 2026-12-01 the backend adds activity-tag coverage per row (tagged, by_tag,
   // status covered / partly / gap): shou has no category for tours, workshops,
   // talks or markets — their TAG covers them. Only gaps need a decision.
@@ -1479,7 +1479,7 @@ async function loadTranslations() {
   // at 1000 rows by PostgREST, undercounting translation activity.
   // Gemini translations only (admin_machine_translations_per_day, schema-admin-machine-translations.sql);
   // until that function exists, the old count of every written row.
-  let res = await adminRpc('admin_machine_translations_per_day', { p_since: sinceISO });
+  let res = await adminRpc('admin_machine_translations_per_day', { p_since: sinceISO, ...ccArgs() });
   if (res.error) res = await safeQuery('translations per day', () => adminRpc('admin_translations_per_day', { p_since: sinceISO }));
   // RPC rows: [{day, language, translations}, ...]
   // Build {language: {day: count}} then flatten to {language: [counts per day]}
@@ -1512,7 +1512,7 @@ async function loadTranslations() {
 // events (past events counted, Ukrainian missing).
 async function loadTransHealth() {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date());
-  const res = await safeQuery('translation health', () => adminRpc('admin_translation_health', { p_today: today }));
+  const res = await safeQuery('translation health', () => adminRpc('admin_translation_health', { p_today: today, ...ccArgs() }));
   const h = res.data || null;
   const covEl = document.getElementById('bars-coverage');
   const jobsEl = document.getElementById('tbl-jobs');
@@ -2424,7 +2424,7 @@ layoutAdmin();
 // the others are fixed to. Keep in step with the panels' calls (ccArgs) and the backend (admin-rpc.js / admin-catalog.js).
 const SCOPE = {
   'Country health': 'cc', 'System health': 'Belgium', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc',
-  'Translation pipeline': 'Belgium', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
+  'Translation pipeline': 'cc', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
   'Audience': 'app.shou.be users', 'AI usage': 'cc',
 };
 function updateScopeTags() {
