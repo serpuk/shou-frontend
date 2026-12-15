@@ -27,7 +27,9 @@ const FIXTURES = {
     top_pages: [{ path: 'theshou.com/london', hits: 22 }, { path: 'shou.be/e/*', hits: 17 }, { path: 'theshou.com/<img src=x onerror="window.__xss2=1">', hits: 1 }],
     top_events: [{ path: 'shou.be/e/jazz-night-ab12', hits: 9 }],
     top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
-    ai: [{ name: 'ChatGPT', hits: 12 }], ai_total: 12 },
+    ai: [{ name: 'ChatGPT', hits: 12 }], ai_total: 12,
+    top_countries: [{ country: 'BE', visits: 15, hits: 40 }, { country: 'FR', visits: 6, hits: 17 }], browsers: [{ name: 'Chrome', visits: 12 }, { name: 'Safari', visits: 9 }],
+    devices: [{ name: 'mobile', visits: 14 }, { name: 'desktop', visits: 7 }] },
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
@@ -108,11 +110,13 @@ function serve() {
     ['AI usage: a table', async () => (await page.$$('#ai-searches table tr')).length >= 2],
     ['Traffic: views per day, top lists, AI assistants', async () => (await page.$$('#traffic-days-tbl table tbody tr')).length === 2
       && /theshou\.com\/london/.test(await page.textContent('#traffic-top')) && /AI assistants: 12/.test(await page.textContent('#traffic-top'))
-      && (await page.$$('#traffic-top .tr-col')).length === 3],
+      && (await page.$$('#traffic-top .tr-grid:not(.tr-who) .tr-col')).length === 3],
     ['Traffic: visits beside views, a chart, the Visits / Page views switch', async () => /21/.test(await page.textContent('#traffic-days-tbl'))
       && await page.evaluate(() => { const c = charts['chart-traffic']; if (!c) return false; const v = c.data.datasets.map(x => x.data[0]).join();
         document.getElementById('traffic-metric').value = 'hits'; document.getElementById('traffic-metric').dispatchEvent(new Event('change'));
         const h = charts['chart-traffic'].data.datasets.map(x => x.data[0]).join(); return v === '8,13' && h === '17,40'; })],
+    ['Traffic: countries, browsers and devices', async () => { const t = await page.textContent('.tr-who');
+      return /Belgium/.test(t) && /France/.test(t) && /Chrome/.test(t) && /mobile/.test(t) && /67%/.test(t); }],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
     ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],

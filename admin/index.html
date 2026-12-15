@@ -593,7 +593,7 @@
     <div id="traffic-days-tbl" class="loading">loading…</div>
   </div>
   <div class="panel" style="margin-bottom: 12px;">
-    <div class="panel-head"><div class="panel-title">Top pages, event pages and referrers</div><div class="panel-meta">referrer = the site's name only · AI assistants grouped</div></div>
+    <div class="panel-head"><div class="panel-title">Top pages, referrers, countries and browsers</div><div class="panel-meta">referrer = the site's name only · AI assistants grouped · country from Vercel (the IP is never stored) · browser / device = one word, never the user agent</div></div>
     <div id="traffic-top" class="loading">loading…</div>
   </div>
 
@@ -1880,7 +1880,20 @@ async function loadTraffic() {
     `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.hits)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
   const ai = d.ai || [];
   top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
-    <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`;
+    <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`
+    + trafficWho(d);
+}
+// Countries (visits · views), browsers and devices (visits) — counted from 15 Dec 2026 (backend hit-counter.js).
+function trafficWho(d) {
+  if (!d.top_countries && !d.browsers) return '';
+  const col = (title, rows, label, val) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
+    `<tr><td class="cities">${label(r)}</td><td class="num">${val(r)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">— (counted from 15 Dec 2026)</div>'}</div>`;
+  const total = (d.devices || []).reduce((a, r) => a + r.visits, 0) || 1;
+  return `<div class="tr-grid tr-who" style="margin-top:16px">`
+    + col('Countries · visits (views)', d.top_countries || [], r => escapeHtml(countryName(r.country)), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`)
+    + col('Browsers · visits', d.browsers || [], r => escapeHtml(r.name), r => fmt(r.visits))
+    + col('Devices · visits', d.devices || [], r => escapeHtml(r.name), r => `${fmt(r.visits)} <span class="muted">${Math.round(100 * r.visits / total)}%</span>`)
+    + '</div>';
 }
 // The chart: one bar per day (oldest left), Visits or Page views, stacked by site when both sites are shown.
 let trafficData = null;
