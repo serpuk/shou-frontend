@@ -29,7 +29,9 @@ const FIXTURES = {
     top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
     ai: [{ name: 'ChatGPT', hits: 12 }], ai_total: 12,
     top_countries: [{ country: 'BE', visits: 15, hits: 40 }, { country: 'FR', visits: 6, hits: 17 }], browsers: [{ name: 'Chrome', visits: 12 }, { name: 'Safari', visits: 9 }],
-    devices: [{ name: 'mobile', visits: 14 }, { name: 'desktop', visits: 7 }] },
+    devices: [{ name: 'mobile', visits: 14 }, { name: 'desktop', visits: 7 }],
+    destinations: { cities: [{ site: 'theshou.com', city: 'London', country: 'GB', views: 22 }, { site: 'shou.be', city: '<b>Gent</b>', country: 'BE', views: 9 }],
+      countries: [{ country: 'GB', views: 22 }, { country: 'BE', views: 9 }], from_to: [{ from: 'BE', to: 'London', to_country: 'GB', views: 7 }] } },
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
@@ -117,6 +119,8 @@ function serve() {
         const h = charts['chart-traffic'].data.datasets.map(x => x.data[0]).join(); return v === '8,13' && h === '17,40'; })],
     ['Traffic: countries, browsers and devices', async () => { const t = await page.textContent('.tr-who');
       return /Belgium/.test(t) && /France/.test(t) && /Chrome/.test(t) && /mobile/.test(t) && /67%/.test(t); }],
+    ['Traffic: destinations — cities, countries, where from → where to', async () => { const t = await page.textContent('#traffic-dest');
+      return /London/.test(t) && /United Kingdom/.test(t) && /Belgium → London/.test(t) && (await page.$$('#traffic-dest b')).length === 0; }],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
     ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
     ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
