@@ -31,7 +31,9 @@ const FIXTURES = {
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
-  admin_venue_submissions: { pending: [], decided: [
+  admin_venue_submissions: { pending: [   // one waiting (Belgium view): the "Needs you" list and the Today badge show it
+    { id: 'vs-1', venue_name: 'Wachtzaal Test', city: 'Gent', country: 'Belgium', country_code: 'BE', verdict: 'green', kind: 'ics', feed_url: 'https://example.com/cal.ics',
+      contact_name: 'Test', contact_email: 'test@example.com', created_at: new Date().toISOString(), report: { events: 12, importable: true } }], decided: [
     { venue_name: 'Salle Test', city: 'Paris', country_code: 'FR', collect: true, status: 'approved', reviewed_at: new Date().toISOString(), source_slug: 'feed_salle_test' },
     { venue_name: 'Zaal Test', city: 'Gent', country_code: 'BE', collect: false, status: 'rejected', reviewed_at: new Date().toISOString() }] },
 };
@@ -136,6 +138,18 @@ function serve() {
     ['Belgium again: both sources and the full AI table', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && /Cached/.test(await page.textContent('#ai-searches'))],
     ['Belgium again: Coverage gaps back to all cities', async () => (await page.inputValue('#gap-country')) === ''],
     ['Belgium again: country health card hidden', async () => !(await page.isVisible('#country-health'))],
+    // Tabs + folding (2026-12-15): 4 tabs, Today first; a section in another tab shows once its tab is picked.
+    ['tabs: 4, Today on, "Needs you" lists the submission to review', async () => (await page.$$('.tab-btn')).length === 4
+      && /Today/.test(await page.textContent('.tab-btn.on')) && /1 event submission to review/.test(await page.textContent('#needs'))
+      && +(await page.textContent('#badge-today')) >= 1
+      && !(await page.isVisible('#traffic-days-tbl'))],
+    ['tabs: Visitors & AI shows Traffic', async () => { await page.click('.tab-btn[data-tab="visitors"]'); await page.waitForTimeout(200);
+      return (await page.isVisible('#traffic-days-tbl')) && !(await page.isVisible('#vs-list')); }],
+    ['tabs: a section folds and unfolds', async () => { const h = '.blk[data-title="Traffic"] > .sec-head';
+      await page.click(h); const off = !(await page.isVisible('#traffic-days-tbl')); await page.click(h);
+      return off && (await page.isVisible('#traffic-days-tbl')); }],
+    ['tabs: every section landed in a tab', async () => (await page.$$eval('main > :not(.tab-pane)', els => els.length)) === 0
+      && (await page.$$('.tab-pane .blk')).length >= 13],
   ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   await browser.close(); srv.close();
   const failed = rows.filter(r => !r[0]).length + errors.length;
