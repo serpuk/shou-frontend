@@ -596,6 +596,10 @@
     <div class="panel-head"><div class="panel-title">Top pages, referrers, countries and browsers</div><div class="panel-meta">referrer = the site's name only · AI assistants grouped · country from Vercel (the IP is never stored) · browser / device = one word, never the user agent</div></div>
     <div id="traffic-top" class="loading">loading…</div>
   </div>
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Destinations</div><div class="panel-meta">page views per city / country (theshou.com city &amp; country pages + event pages of both sites) · where from = the visitor's country · counted from 15 Dec 2026</div></div>
+    <div id="traffic-dest" class="loading">loading…</div>
+  </div>
 
   <div class="sec-head" id="ai-usage"><div class="sec-title">AI usage (Gemini)</div><div class="sec-meta">searches and Gemini tokens per Brussels day · since 2026-11-11</div></div>
 
@@ -1882,6 +1886,22 @@ async function loadTraffic() {
   top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
     <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`
     + trafficWho(d);
+  renderDestinations(d.destinations);
+}
+// Destinations (backend api/_shared/traffic-destinations.js): cities, countries, where from → where to.
+function renderDestinations(x) {
+  const el = document.getElementById('traffic-dest');
+  if (!el) return;
+  el.className = '';
+  if (!x) { el.innerHTML = '<div class="empty">No destinations yet (the backend adds them once deployed).</div>'; return; }
+  const col = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
+    `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.views)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
+  const cc = c => c && c !== '?' ? escapeHtml(countryName(c)) : 'unknown';
+  el.innerHTML = '<div class="tr-grid tr-dest">'
+    + col('Cities', x.cities || [], r => `${escapeHtml(r.city)} <span class="muted">${cc(r.country)}</span>${r.site ? ` <span class="pill neutral">${escapeHtml(r.site)}</span>` : ''}`)
+    + col('Countries', x.countries || [], r => cc(r.country))
+    + col('Where from → where to', x.from_to || [], r => `${cc(r.from)} → ${escapeHtml(r.to)}`)
+    + '</div>';
 }
 // Countries (visits · views), browsers and devices (visits) — counted from 15 Dec 2026 (backend hit-counter.js).
 function trafficWho(d) {
