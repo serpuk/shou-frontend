@@ -165,6 +165,23 @@ function serve() {
       && /Today/.test(await page.textContent('.tab-btn.on')) && /1 event submission to review/.test(await page.textContent('#needs'))
       && +(await page.textContent('#badge-today')) >= 1
       && !(await page.isVisible('#traffic-days-tbl'))],
+    // Section order (2026-12-17, owner): Key numbers first on Today; ↑ / ↓ move a section, the order is kept after a reload,
+    // Reset order puts the tab back.
+    ['order: Key numbers is the first section on Today', async () => (await page.$$eval('#pane-today > .blk', b => b.map(x => x.dataset.title)))[0] === 'Key numbers'],
+    ['order: ↑ moves a section, kept after a reload, Reset order restores', async () => {
+      const titles = () => page.$$eval('#pane-today > .blk', b => b.map(x => x.dataset.title));
+      const before = await titles();
+      const second = before[1];
+      await page.click(`#pane-today > .blk[data-title="${second}"] .blk-move button[data-dir="-1"]`, { force: true });
+      const moved = await titles();
+      if (moved[0] !== second) return false;
+      await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(1500);
+      const kept = await titles();
+      if (kept[0] !== second) return false;
+      await page.click('#order-reset');
+      const reset = await titles();
+      return reset.join() === before.join();
+    }],
     ['tabs: Visitors & AI shows Traffic', async () => { await page.click('.tab-btn[data-tab="visitors"]'); await page.waitForTimeout(200);
       return (await page.isVisible('#traffic-days-tbl')) && !(await page.isVisible('#vs-list')); }],
     ['tabs: a section folds and unfolds', async () => { const h = '.blk[data-title="Traffic"] > .sec-head';
