@@ -364,6 +364,17 @@
     padding: 4px 10px; border-radius: 14px; cursor: pointer; white-space: nowrap; }
   .tab-tool:hover { background: var(--bg-hover); }
   .tab-pane[hidden] { display: none; }
+  /* Section reordering (2026-12-17, owner): drag the ⠿ handle, or the ↑ ↓ buttons (touch / keyboard). */
+  .blk-move { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: middle; opacity: 0; transition: opacity .15s; }
+  .blk > .sec-head:hover .blk-move, .blk > .sec-head:focus-within .blk-move { opacity: 1; }
+  @media (hover: none) { .blk-move { opacity: 1; } }
+  .blk-move button, .blk-grip { border: 1px solid var(--border); background: var(--bg); color: var(--text-3); font: inherit; font-size: 11px;
+    line-height: 1; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .blk-grip { cursor: grab; user-select: none; }
+  .blk-move button:hover, .blk-grip:hover { background: var(--bg-hover); color: var(--text); }
+  .blk.dragging { opacity: .45; }
+  .blk.drop-before { box-shadow: 0 -3px 0 var(--accent, #1a73e8); }
+  .blk.drop-after { box-shadow: 0 3px 0 var(--accent, #1a73e8); }
   .blk { margin-top: 28px; }
   .tab-pane > .blk:first-child, .tab-pane > section:first-child + .blk { margin-top: 0; }
   .blk > .sec-head { margin: 0 0 12px; cursor: pointer; user-select: none; }
@@ -428,7 +439,7 @@
   <button class="tab-btn" role="tab" data-tab="events">Events &amp; sources <span class="tab-badge" id="badge-events" hidden></span></button>
   <button class="tab-btn" role="tab" data-tab="visitors">Visitors &amp; AI</button>
   <button class="tab-btn" role="tab" data-tab="business">Business</button>
-  <div class="tab-tools"><button class="tab-tool" type="button" data-fold="open">Expand all</button><button class="tab-tool" type="button" data-fold="close">Collapse all</button></div>
+  <div class="tab-tools"><button class="tab-tool" type="button" data-fold="open">Expand all</button><button class="tab-tool" type="button" data-fold="close">Collapse all</button><button class="tab-tool" type="button" id="order-reset" title="Put this tab's sections back in their default order">Reset order</button></div>
 </nav>
 
 <div class="diag" id="diag"><div id="diagBody"></div></div>
@@ -2332,7 +2343,7 @@ function boot() {
 // foldable, remembers the tab (URL #tab=… / localStorage) and folded parts, and builds the "Needs you" list + tab
 // badges from what the panels already show. Moves DOM nodes only: every id and load function stays as it was.
 const ADMIN_TABS = {
-  today: ['Country health', 'System health', 'Event submissions'],
+  today: ['Key numbers', 'Country health', 'System health', 'Event submissions'],
   events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country'],
   visitors: ['Traffic', 'Audience', 'AI usage'],
   business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage'],
@@ -2370,6 +2381,60 @@ function layoutAdmin() {
   }
   const order = t => { const k = tabOf(t); const i = ADMIN_TABS[k].findIndex(x => t.startsWith(x)); return i < 0 ? 99 : i; };
   for (const b of blocks.slice().sort((a, c) => order(a.title) - order(c.title))) panes[tabOf(b.title)].append(b.el);
+  // A visitor's own section order per tab (localStorage 'shou.admin.order' = { tab: [titles] }): sections it names come in that
+  // order, any other (new) section keeps its default place after them. Reset order = back to the default.
+  const ORDER_KEY = 'shou.admin.order';
+  const defaultOrder = {};
+  for (const k of Object.keys(panes)) defaultOrder[k] = [...panes[k].querySelectorAll(':scope > .blk')].map(b => b.dataset.title);
+  const applyOrder = k => {
+    const pane = panes[k], saved = (store.get(ORDER_KEY, {}) || {})[k] || [];
+    const blks = [...pane.querySelectorAll(':scope > .blk')];
+    const rank = t => { const i = saved.indexOf(t); return i < 0 ? 1000 + defaultOrder[k].indexOf(t) : i; };
+    blks.sort((a, b) => rank(a.dataset.title) - rank(b.dataset.title)).forEach(b => pane.append(b));
+  };
+  const saveOrder = k => { const all = store.get(ORDER_KEY, {}) || {}; all[k] = [...panes[k].querySelectorAll(':scope > .blk')].map(b => b.dataset.title); store.set(ORDER_KEY, all); };
+  for (const k of Object.keys(panes)) applyOrder(k);
+  let dragged = null;
+  const clearMarks = () => main.querySelectorAll('.drop-before, .drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+  for (const blk of main.querySelectorAll('.blk')) {
+    const head = blk.querySelector(':scope > .sec-head'), title = head.querySelector('.sec-title');
+    const tools = document.createElement('span'); tools.className = 'blk-move';
+    tools.innerHTML = '<span class="blk-grip" draggable="true" title="Drag to move this section" aria-hidden="true">⠿</span>'
+      + '<button type="button" data-dir="-1" title="Move up" aria-label="Move section up">↑</button><button type="button" data-dir="1" title="Move down" aria-label="Move section down">↓</button>';
+    (title || head).appendChild(tools);
+    tools.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      e.stopPropagation();
+      const pane = blk.parentElement, sib = +b.dataset.dir < 0 ? blk.previousElementSibling : blk.nextElementSibling;
+      if (!sib || !sib.classList.contains('blk')) return;
+      if (+b.dataset.dir < 0) pane.insertBefore(blk, sib); else pane.insertBefore(sib, blk);
+      saveOrder(pane.dataset.tab); b.focus(); resizeCharts();
+    });
+    const grip = tools.querySelector('.blk-grip');
+    grip.addEventListener('click', e => e.stopPropagation());
+    grip.addEventListener('dragstart', e => { dragged = blk; blk.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', blk.dataset.title); e.dataTransfer.setDragImage(blk, 20, 20); } catch (_) {} });
+    grip.addEventListener('dragend', () => { blk.classList.remove('dragging'); clearMarks(); dragged = null; });
+    blk.addEventListener('dragover', e => {
+      if (!dragged || dragged === blk || dragged.parentElement !== blk.parentElement) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      const r = blk.getBoundingClientRect(), before = e.clientY < r.top + Math.min(r.height / 2, 60);
+      clearMarks(); blk.classList.add(before ? 'drop-before' : 'drop-after');
+    });
+    blk.addEventListener('drop', e => {
+      if (!dragged || dragged === blk || dragged.parentElement !== blk.parentElement) return;
+      e.preventDefault();
+      const before = blk.classList.contains('drop-before');
+      clearMarks();
+      blk.parentElement.insertBefore(dragged, before ? blk : blk.nextElementSibling);
+      saveOrder(blk.parentElement.dataset.tab); resizeCharts();
+    });
+  }
+  document.getElementById('order-reset')?.addEventListener('click', () => {
+    const all = store.get(ORDER_KEY, {}) || {}; delete all[ADMIN_TAB]; store.set(ORDER_KEY, all);
+    const pane = panes[ADMIN_TAB];
+    defaultOrder[ADMIN_TAB].forEach(t => { const b = [...pane.querySelectorAll(':scope > .blk')].find(x => x.dataset.title === t); if (b) pane.append(b); });
+    resizeCharts();
+  });
   // Folding: sections by their title, panels by theirs.
   const folded = new Set(store.get('shou.admin.folded', null) || FOLDED_BY_DEFAULT.map(t => 'p:' + t));
   const save = () => store.set('shou.admin.folded', [...folded]);
@@ -2379,7 +2444,7 @@ function layoutAdmin() {
     head.setAttribute('role', 'button'); head.tabIndex = 0;
     if (folded.has(key)) blk.classList.add('folded');
     head.setAttribute('aria-expanded', String(!blk.classList.contains('folded')));
-    const flip = e => { if (e.target.closest('select, input, label, button, a')) return; setFold(blk, key, !blk.classList.contains('folded')); head.setAttribute('aria-expanded', String(!blk.classList.contains('folded'))); save(); resizeCharts(); };
+    const flip = e => { if (e.target.closest('select, input, label, button, a, .blk-move')) return; setFold(blk, key, !blk.classList.contains('folded')); head.setAttribute('aria-expanded', String(!blk.classList.contains('folded'))); save(); resizeCharts(); };
     head.addEventListener('click', flip);
     head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(e); } });
   }
@@ -2459,7 +2524,7 @@ function updateScopeTags() {
     const key = Object.keys(SCOPE).find(k => title.startsWith(k));
     let tag = h.querySelector('.scope-tag');
     if (!key) { if (tag) tag.remove(); return; }
-    if (!tag) { tag = document.createElement('span'); h.querySelector('.sec-title').appendChild(tag); }
+    if (!tag) { tag = document.createElement('span'); const st = h.querySelector('.sec-title'); st.insertBefore(tag, st.querySelector('.blk-move')); }   // the tag before the move controls
     // 'cc-be': follows the picker, but "All countries" shows Belgium there (Belgium-only panels).
     const follows = SCOPE[key] === 'cc' || SCOPE[key] === 'cc-be';
     tag.className = 'scope-tag' + (follows ? ' cc' : '');
