@@ -44,8 +44,10 @@ const FIXTURES = {
 // The country picker (backend api/_shared/admin-country.js): with args.country the backend answers that
 // country only. These mimic it, so picking France must show France's rows on every panel.
 const BY_COUNTRY = {
-  admin_sources_overview: cc => ({ ...FIXTURES.admin_sources_overview, country: cc, sources: FIXTURES.admin_sources_overview.sources.filter(r => r.country === cc) }),
-  admin_venue_submissions: cc => ({ pending: [], decided: FIXTURES.admin_venue_submissions.decided.filter(s => s.country_code === cc), country: cc }),
+  // 'BE' (Belgium picked explicitly, 2026-12-17) = Belgium's own rows, as backend admin-country.js answers; no country = all.
+  admin_sources_overview: cc => ({ ...FIXTURES.admin_sources_overview, country: cc, sources: FIXTURES.admin_sources_overview.sources.filter(r => (cc === 'BE' ? !r.country : r.country === cc)) }),
+  admin_venue_submissions: cc => ({ pending: cc === 'BE' ? FIXTURES.admin_venue_submissions.pending.filter(s => s.country_code === 'BE') : [],
+    decided: FIXTURES.admin_venue_submissions.decided.filter(s => s.country_code === cc), country: cc }),
   // "Is France healthy today?" (backend api/_shared/country-health.js): asked only for a country abroad. A feed reason with
   // markup checks the card escapes it.
   admin_country_health: cc => ({ country: cc, abroad: true, today, ai_day: today, verdict: 'watch',
@@ -78,7 +80,7 @@ function serve() {
   const base = `http://127.0.0.1:${srv.address().port}`;
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  const errors = [], calls = new Set(), countryCalls = new Set();
+  const errors = [], calls = new Set(), countryCalls = new Set(), eventReads = [];
   page.on('pageerror', e => errors.push('page error: ' + e.message));
   page.on('console', m => {
     if (m.type() !== 'error') return;
@@ -97,6 +99,7 @@ function serve() {
       const data = cc && BY_COUNTRY[fn] ? BY_COUNTRY[fn](cc) : Object.prototype.hasOwnProperty.call(FIXTURES, fn) ? FIXTURES[fn] : [];
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
     }
+    if (/\.supabase\.co\/rest\/v1\/events\?/.test(u)) eventReads.push(decodeURIComponent(u));   // the Key numbers' events reads (country scope)
     if (/\.supabase\.co\/rest\//.test(u))   // the panels' public (anon) reads: empty lists, count 0
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': '*/0' }, body: '[]' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });   // anything else: empty, never production
@@ -122,15 +125,17 @@ function serve() {
     ['Traffic: destinations — cities, countries, where from → where to', async () => { const t = await page.textContent('#traffic-dest');
       return /London/.test(t) && /United Kingdom/.test(t) && /Belgium → London/.test(t) && (await page.$$('#traffic-dest b')).length === 0; }],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
-    ['Belgium (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0],
-    ['Belgium (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
+    ['All countries (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0
+      && (await page.inputValue('#countryPicker')) === 'ALL'],
+    ['All countries: Key numbers read every country (no country filter)', async () => eventReads.length >= 2 && eventReads.every(u => !/[?&]country=/.test(u))],
+    ['All countries (default): no country health card', async () => !(await page.isVisible('#country-health')) && !calls.has('admin_country_health')],
   ];
   const rows = [];
   for (const [name, fn] of checks) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   // Country picker: France, then back to Belgium (plan I5 "Belgium and France one after the other on each panel").
   const pick = async cc => { await page.selectOption('#countryPicker', cc); await page.waitForTimeout(1200); };
   const frChecks = [
-    ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'BE,FR,GB'],
+    ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'ALL,BE,FR,GB'],
     ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health', 'admin_events_per_day', 'admin_events_by_category', 'admin_source_counts', 'admin_top_venues', 'admin_quality_counts', 'admin_machine_translations_per_day', 'admin_translation_health', 'admin_other_candidates'].every(f => countryCalls.has(`${f}:FR`))],
     ['France: country health card with verdict and five parts', async () => (await page.isVisible('#country-health'))
       && /Is France healthy today\?/.test(await page.textContent('#ch-title')) && /watch/.test(await page.textContent('.ch-verdict'))
@@ -150,7 +155,9 @@ function serve() {
   for (const [name, fn] of frChecks) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
   try { await pick('BE'); } catch (e) { errors.push('picking Belgium again failed: ' + e.message); }
   for (const [name, fn] of [
-    ['Belgium again: both sources and the full AI table', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && /Cached/.test(await page.textContent('#ai-searches'))],
+    ['Belgium: only the Belgian source, Key numbers read Belgium (country is null), Catalog tag says Belgium', async () => (await page.$$('#tbl-runs tr.src-row')).length === 1
+      && eventReads.slice(-2).every(u => /country=is\.null/.test(u)) && countryCalls.has('admin_sources_overview:BE')
+      && /^Belgium\|/.test(await page.$eval('.blk[data-title="Catalog"] .scope-tag', e => e.textContent + '|' + e.className).catch(() => ''))],
     ['Belgium again: Coverage gaps back to all cities', async () => (await page.inputValue('#gap-country')) === ''],
     ['Belgium again: country health card hidden', async () => !(await page.isVisible('#country-health'))],
     // Tabs + folding (2026-12-15): 4 tabs, Today first; a section in another tab shows once its tab is picked.

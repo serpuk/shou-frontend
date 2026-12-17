@@ -451,6 +451,7 @@
     <div class="health"><div class="health-dot" id="hd-act"></div><div class="health-body"><div class="health-label">Activity</div><div class="health-detail" id="hd-act-msg">checking…</div></div></div>
   </div>
 
+  <div class="sec-head"><div class="sec-title">Key numbers</div><div class="sec-meta" id="key-meta">events, searches and app actions in the range</div></div>
   <div class="stat-grid">
     <div class="stat">
       <div class="stat-label">Events live</div>
@@ -748,17 +749,19 @@ function showGate() {
   document.getElementById('gate').classList.remove('gone');
   setTimeout(() => document.getElementById('gateInput')?.focus(), 100);
 }
-// Country picker (backend api/_shared/admin-country.js): Belgium = the panels' answers exactly as before;
-// another country narrows Sources, AI usage, Event submissions and Coverage gaps to it.
-let ADMIN_COUNTRY = 'BE';
-const ccArgs = () => (ADMIN_COUNTRY !== 'BE' ? { country: ADMIN_COUNTRY } : {});
-const countryName = cc => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; } };
-const ccNote = () => (ADMIN_COUNTRY !== 'BE' ? ` · ${countryName(ADMIN_COUNTRY)} only` : '');
+// Country picker (backend api/_shared/admin-country.js). 'ALL' (default, owner 2026-12-17) = every country where a panel can
+// add them up — Sources, AI usage, submissions and Key numbers as they always were; 'BE' = Belgium only (sent as country BE);
+// another country narrows every panel to it. Panels that only exist for Belgium (Catalog, Translations) show Belgium for All.
+let ADMIN_COUNTRY = 'ALL';
+const isAbroad = () => !['ALL', 'BE'].includes(ADMIN_COUNTRY);
+const ccArgs = () => (ADMIN_COUNTRY !== 'ALL' ? { country: ADMIN_COUNTRY } : {});
+const countryName = cc => { if (cc === 'ALL') return 'All countries'; try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; } };
+const ccNote = () => (isAbroad() ? ` · ${countryName(ADMIN_COUNTRY)} only` : '');
 async function loadCountries() {
   const sel = document.getElementById('countryPicker');
   const res = await adminRpc('admin_countries');
   const list = Array.isArray(res.data) && res.data.length ? res.data : ['BE'];
-  sel.innerHTML = list.filter(cc => /^[A-Z]{2}$/.test(cc))
+  sel.innerHTML = ['ALL', ...list.filter(cc => /^[A-Z]{2}$/.test(cc))]
     .map(cc => `<option value="${escapeHtml(cc)}"${cc === ADMIN_COUNTRY ? ' selected' : ''}>${escapeHtml(countryName(cc))}</option>`).join('');
   // Coverage gaps' own picker: every country abroad from the same list (the Netherlands appeared on 7 Dec).
   const g = document.getElementById('gap-country'), keep = g.value;
@@ -768,15 +771,15 @@ async function loadCountries() {
 }
 function setGapCountry() {
   const g = document.getElementById('gap-country');
-  if (ADMIN_COUNTRY === 'BE') { g.value = ''; return; }
+  if (!isAbroad()) { g.value = ''; return; }
   if (![...g.options].some(o => o.value === ADMIN_COUNTRY)) g.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(ADMIN_COUNTRY)}">${escapeHtml(countryName(ADMIN_COUNTRY))}</option>`);
   g.value = ADMIN_COUNTRY;
 }
 document.getElementById('countryPicker').addEventListener('change', e => {
-  ADMIN_COUNTRY = /^[A-Z]{2}$/.test(e.target.value) ? e.target.value : 'BE';
+  ADMIN_COUNTRY = /^([A-Z]{2}|ALL)$/.test(e.target.value) ? e.target.value : 'ALL';
   setGapCountry();
   updateScopeTags();
-  Promise.all([loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog(), loadTranslations()]).catch(err => console.error('country reload failed:', err));
+  Promise.all([loadOverview(), loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog(), loadTranslations()]).catch(err => console.error('country reload failed:', err));
 });
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
@@ -1281,12 +1284,23 @@ async function loadOverview() {
   const days = rangeDays();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [eventsRes, newRes, searchesRes, actionsRes] = await Promise.all([
-    safeQuery('events live', () => sb.from('events').select('id', { count: 'exact', head: true }).eq('status', 'published').gte('start_date', today)),
-    safeQuery('new events', () => sb.from('events').select('created_at').gte('created_at', sinceISO).limit(50000)),
-    safeQuery('searches', () => adminRpc('admin_user_searches_timestamps', { p_since: sinceISO })),
-    safeQuery('user actions', () => adminRpc('admin_user_events_window', { p_since: sinceISO })),
+  // Key numbers follow the Country picker (2026-12-17, owner): Belgium = events without a country (they used to count
+  // every country), a country abroad = its own events, its guest-page searches (AI meter, Brussels days) and no app
+  // actions (the app is Belgian). The System health row above stays as it was.
+  const cc = ADMIN_COUNTRY;
+  const abroad = isAbroad(), all = cc === 'ALL';
+  const inScope = q => (all ? q : abroad ? q.eq('country', cc) : q.is('country', null));
+  const [eventsRes, newRes, searchesRes, actionsRes, abroadRes] = await Promise.all([
+    safeQuery('events live', () => inScope(sb.from('events').select('id', { count: 'exact', head: true })).eq('status', 'published').gte('start_date', today)),
+    safeQuery('new events', () => inScope(sb.from('events').select('created_at')).gte('created_at', sinceISO).limit(50000)),
+    abroad ? safeQuery('searches', () => adminRpc('admin_ai_usage', { p_days: days.length, country: cc }))
+           : safeQuery('searches', () => adminRpc('admin_user_searches_timestamps', { p_since: sinceISO })),
+    abroad ? Promise.resolve({ data: [] }) : safeQuery('user actions', () => adminRpc('admin_user_events_window', { p_since: sinceISO })),
+    all ? safeQuery('searches abroad', () => adminRpc('admin_ai_usage', { p_days: days.length })) : Promise.resolve({ data: null }),
   ]);
+  const meta = document.getElementById('key-meta');
+  if (meta) meta.textContent = abroad ? `${countryName(cc)}: its events · searches from guest pages there · app actions are Belgian`
+    : all ? 'every country: events · app searches + guest-page searches abroad · app actions' : 'Belgium: events · app searches · app actions';
 
   setStat('stat-events', fmt(eventsRes.count ?? 0));
   setDelta('delta-events', null);
@@ -1297,18 +1311,30 @@ async function loadOverview() {
   setSpark('spark-new', newByDay, '#0d9488');
   setDelta('delta-new', newByDay);
 
-  const searchByDay = bucket(searchesRes.data || [], 'created_at', days);
+  const searchByDay = abroad
+    ? (() => { const by = Object.fromEntries(((searchesRes.data && searchesRes.data.days) || []).map(d => [d.day, (d.searches || {})['search_abroad:' + cc] || 0]));
+        return days.map(d => by[d] || 0); })()
+    : bucket(searchesRes.data || [], 'created_at', days);
+  if (all) {   // + the guest-page searches abroad (every search_abroad:<CC> counter of the day)
+    const by = Object.fromEntries(((abroadRes.data && abroadRes.data.days) || []).map(d => [d.day,
+      Object.entries(d.searches || {}).filter(([k]) => /^search_abroad:[A-Z]{2}$/.test(k)).reduce((a, [, n]) => a + n, 0)]));
+    days.forEach((d, i) => { searchByDay[i] += by[d] || 0; });
+  }
   setStat('stat-searches', fmt(searchByDay.reduce((a,b)=>a+b,0)));
   setSpark('spark-searches', searchByDay, '#9334e6');
   setDelta('delta-searches', searchByDay);
 
   const actionByDay = bucket(actionsRes.data || [], 'created_at', days);
-  setStat('stat-actions', fmt(actionByDay.reduce((a,b)=>a+b,0)));
-  setSpark('spark-actions', actionByDay, '#ea8600');
-  setDelta('delta-actions', actionByDay);
+  if (abroad) { setStat('stat-actions', '—'); setSpark('spark-actions', [], '#ea8600'); setDelta('delta-actions', null); }
+  else {
+    setStat('stat-actions', fmt(actionByDay.reduce((a,b)=>a+b,0)));
+    setSpark('spark-actions', actionByDay, '#ea8600');
+    setDelta('delta-actions', actionByDay);
+  }
 
   await loadIngestionHealth();
   await loadTranslationHealth();
+  if (abroad) return;   // the System health dots (Belgium) keep the values they got with Belgium picked
   setHealth('hd-cat',
     (eventsRes.count ?? 0) > 100 ? 'ok' : ((eventsRes.count ?? 0) > 0 ? 'warn' : 'err'),
     `<span class="mono">${fmt(eventsRes.count ?? 0)}</span> events live`);
@@ -1607,7 +1633,7 @@ async function loadIngestion() {
   const el = document.getElementById('tbl-runs');
   const res = await safeQuery('sources overview', () => adminRpc('admin_sources_overview', { p_since: rangeStartISO(), ...ccArgs() }));
   srcData = res.data;
-  if (!srcData || !srcData.sources?.length) { el.innerHTML = `<div class="empty">${ADMIN_COUNTRY !== 'BE' ? `no source for ${escapeHtml(countryName(ADMIN_COUNTRY))} yet` : 'no runs yet'}</div>`; document.getElementById('src-chips').innerHTML = ''; return; }
+  if (!srcData || !srcData.sources?.length) { el.innerHTML = `<div class="empty">${isAbroad() ? `no source for ${escapeHtml(countryName(ADMIN_COUNTRY))} yet` : 'no runs yet'}</div>`; document.getElementById('src-chips').innerHTML = ''; return; }
   renderSources();
 }
 function renderSources() {
@@ -1704,7 +1730,7 @@ let chSeq = 0;
 async function loadCountryHealth() {
   const sec = document.getElementById('country-health'), el = document.getElementById('ch-body');
   const seq = ++chSeq;
-  if (ADMIN_COUNTRY === 'BE') { sec.hidden = true; return; }
+  if (!isAbroad()) { sec.hidden = true; return; }
   const cc = ADMIN_COUNTRY, name = countryName(cc);
   sec.hidden = false;
   document.getElementById('ch-title').textContent = `Is ${name} healthy today?`;
@@ -1760,7 +1786,7 @@ async function loadGaps() {
   const cities = d.cities || [];
   if (!cities.length) { el.innerHTML = '<div class="empty">No theshou.com city in this country.</div>'; return; }
   // Belgium picked at the top: the gap report covers theshou.com cities only, so say what this list is.
-  const note = ADMIN_COUNTRY === 'BE' && !cc
+  const note = !isAbroad() && !cc
     ? '<div class="empty" style="text-align:left;padding:4px 0 8px">Belgium isn\'t in the gap report (theshou.com cities only), so this shows every city abroad. Pick a country above to narrow it.</div>' : '';
   const dayLbl = ds => new Date(ds + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
   el.innerHTML = note + cities.map(c => {
@@ -2423,8 +2449,8 @@ layoutAdmin();
 // Section scope tags (2026-12-15): which sections follow the Country picker (blue tag = the picked country) and what
 // the others are fixed to. Keep in step with the panels' calls (ccArgs) and the backend (admin-rpc.js / admin-catalog.js).
 const SCOPE = {
-  'Country health': 'cc', 'System health': 'Belgium', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc',
-  'Translation pipeline': 'cc', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
+  'Country health': 'cc', 'System health': 'Belgium', 'Key numbers': 'cc', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc-be',
+  'Translation pipeline': 'cc-be', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
   'Audience': 'app.shou.be users', 'AI usage': 'cc',
 };
 function updateScopeTags() {
@@ -2434,9 +2460,10 @@ function updateScopeTags() {
     let tag = h.querySelector('.scope-tag');
     if (!key) { if (tag) tag.remove(); return; }
     if (!tag) { tag = document.createElement('span'); h.querySelector('.sec-title').appendChild(tag); }
-    const follows = SCOPE[key] === 'cc';
+    // 'cc-be': follows the picker, but "All countries" shows Belgium there (Belgium-only panels).
+    const follows = SCOPE[key] === 'cc' || SCOPE[key] === 'cc-be';
     tag.className = 'scope-tag' + (follows ? ' cc' : '');
-    tag.textContent = follows ? countryName(ADMIN_COUNTRY) : SCOPE[key];
+    tag.textContent = follows ? (SCOPE[key] === 'cc-be' && ADMIN_COUNTRY === 'ALL' ? 'Belgium (no all-country view)' : countryName(ADMIN_COUNTRY)) : SCOPE[key];
     tag.title = follows ? 'Follows the Country picker at the top' : 'Not affected by the Country picker';
   });
 }
