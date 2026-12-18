@@ -305,6 +305,7 @@
   .vs-name { font-size: 16px; font-weight: 500; color: var(--text); }
   .vs-where, .vs-when { font-size: 12px; color: var(--text-2); }
   .vs-ai { font-size: 13px; color: var(--text-2); margin: 4px 0 10px; }
+  .vs-manual { color: #c47a00; }
   .vs-note { font-size: 12px; color: #8a5a00; background: #fff4e0; border-radius: var(--radius-sm); padding: 2px 8px; }
   .vs-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
   @media (max-width: 860px) { .vs-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -1698,9 +1699,11 @@ document.getElementById('tbl-runs').addEventListener('keydown', e => {
 // stores each with an automatic check report). Approve creates a venue_sources
 // row in 'probation'; the daily venue-feed run trials it, then imports it.
 let vsData = null;
-const VS_PILL = { green: 'ok', amber: 'warn', red: 'err' };
+const VS_PILL = { green: 'ok', amber: 'warn', red: 'err', manual: 'warn' };
+// verdict 'manual' (2026-12-18): the automatic check couldn't connect it — report.manual says why; approvable only when a calendar was read.
+const VS_READABLE = ['ics', 'ics-pages', 'tribe', 'jsonld'];
 const VS_ICON = { ok: '✓', info: 'i', warn: '!', bad: '✕' };
-const VS_KIND = { ics: 'iCal feed', tribe: 'WordPress events calendar', jsonld: 'schema.org event pages' };
+const VS_KIND = { ics: 'iCal feed', 'ics-pages': 'iCal per performance', tribe: 'WordPress events calendar', jsonld: 'schema.org event pages' };
 const safeHref = u => /^https?:\/\//i.test(String(u || '')) ? escapeHtml(u) : '#';
 const vsLink = u => u ? `<a href="${safeHref(u)}" target="_blank" rel="noopener noreferrer">${escapeHtml(u)}</a>` : '—';
 // Coverage per country (backend api/_shared/country-coverage.js → admin_country_coverage): events
@@ -2012,16 +2015,17 @@ function vsCard(s) {
   const sample = (r.sample || []).map(e => `<tr><td class="muted">${escapeHtml(e.date)}${e.time ? ' ' + escapeHtml(e.time) : ''}</td><td>${e.url ? `<a href="${safeHref(e.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(e.title)}</a>` : escapeHtml(e.title)}</td><td class="muted">${escapeHtml(e.place || '')}</td><td>${e.image ? '🖼' : ''}</td></tr>`).join('');
   const ai = r.ai ? `<div class="vs-ai"><b>AI read: ${escapeHtml(r.ai.verdict)}</b> — ${escapeHtml(r.ai.summary || '')}${(r.ai.reasons || []).length ? `<br>${r.ai.reasons.map(escapeHtml).join(' · ')}` : ''}</div>` : '<div class="vs-ai">No AI read.</div>';
   const mailSubject = encodeURIComponent(`Your calendar on shou — ${s.venue_name}`);
+  const manual = r.manual ? `<div class="vs-ai vs-manual"><b>Manual review:</b> ${escapeHtml(r.manual)}${VS_READABLE.includes(s.kind) ? '' : ' — no readable calendar, so it can\'t be approved as it is (an HTML reader or a feed row by hand, or reject).'}</div>` : '';
   return `<div class="vs-card" data-id="${escapeHtml(s.id)}">
     <div class="vs-top"><span class="pill ${VS_PILL[s.verdict] || 'neutral'}">${escapeHtml(s.verdict || '?')}</span><span class="vs-name">${escapeHtml(s.venue_name)}</span>
       <span class="vs-where">${escapeHtml([s.city, s.country].filter(Boolean).join(', '))}${s.country_code ? ` <span class="mono">${escapeHtml(s.country_code)}</span>` : ''}</span>
-      ${s.collect ? '<span class="vs-note">Collected for theshou.com, not shown on shou.be</span>' : s.country && s.country_code === null ? '<span class="vs-note">Country not recognised: treated as Belgium</span>' : ''}<span class="vs-when">· ${fmt(r.events)} upcoming events · ${r.importable ? 'importable' : '<b>would not pass the trial</b>'} · submitted ${ago(s.created_at)}</span></div>
-    ${ai}
+      ${s.collect ? '<span class="vs-note">Collected for theshou.com, not shown on shou.be</span>' : s.country && s.country_code === null ? '<span class="vs-note">Country not recognised: treated as Belgium</span>' : ''}<span class="vs-when">· ${fmt(r.events)} upcoming events · ${r.manual ? '<b>not connected automatically</b>' : r.importable ? 'importable' : '<b>would not pass the trial</b>'} · submitted ${ago(s.created_at)}</span></div>
+    ${manual}${ai}
     <div class="vs-grid"><dl class="vs-facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><ul class="vs-sig">${sig}</ul></div>
     ${sample ? `<div class="vs-sample"><table><thead><tr><th>When</th><th>Event</th><th>Place</th><th></th></tr></thead><tbody>${sample}</tbody></table></div>` : ''}
     <div class="vs-actions">
       <input type="text" maxlength="500" placeholder="Note (optional, kept with the decision)" aria-label="Note">
-      <button type="button" class="vs-btn approve" data-act="approve">Approve</button>
+      ${VS_READABLE.includes(s.kind) ? '<button type="button" class="vs-btn approve" data-act="approve">Approve</button>' : ''}
       <button type="button" class="vs-btn reject" data-act="reject">Reject</button>
       <a class="vs-mail" href="mailto:${escapeHtml(s.contact_email)}?subject=${mailSubject}">Email the contact</a>
     </div></div>`;
