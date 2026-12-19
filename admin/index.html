@@ -348,6 +348,9 @@
   .tr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
   .tr-col h4 { margin: 0 0 6px; font-size: 13px; }
   .tr-col td.cities { word-break: break-all; }
+  /* Google Search: keep the Sitemaps column clear of the numbers before it (2026-12-20). */
+  #gsc-body th.gsc-maps, #gsc-body td.gsc-maps { padding-left: 32px; }
+  #gsc-body td.gsc-maps .muted { white-space: nowrap; line-height: 1.6; }
 
   /* Tabs + collapsible sections (2026-12-15): the page is grouped into 4 tabs (layoutAdmin, end of the script); every
      section and panel folds, the choice is remembered per browser. Ids and load functions are unchanged. */
@@ -2026,8 +2029,8 @@ async function loadSearchConsole() {
         scales: { x: { stacked: true, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f3f4' } } } },
     });
   }
-  const summary = `<table><thead><tr><th>Site</th><th class="num">Clicks</th><th class="num">Impressions</th><th class="num">CTR</th><th class="num">Pages seen</th><th>Sitemaps</th></tr></thead><tbody>${sites.map(x =>
-    `<tr><td><b>${escapeHtml(x.site)}</b> <span class="muted">${escapeHtml(x.from)} → ${escapeHtml(x.to)}</span></td><td class="num">${fmt(x.clicks)}</td><td class="num">${fmt(x.impressions)}</td><td class="num">${x.ctr}%</td><td class="num">${fmt(x.pages_seen)}${x.pages_seen_capped ? '+' : ''}</td><td>${(x.sitemaps || []).map(m =>
+  const summary = `<table><thead><tr><th>Site</th><th class="num">Clicks</th><th class="num">Impressions</th><th class="num">CTR</th><th class="num">Pages seen</th><th class="gsc-maps">Sitemaps</th></tr></thead><tbody>${sites.map(x =>
+    `<tr><td><b>${escapeHtml(x.site)}</b> <span class="muted">${escapeHtml(x.from)} → ${escapeHtml(x.to)}</span></td><td class="num">${fmt(x.clicks)}</td><td class="num">${fmt(x.impressions)}</td><td class="num">${x.ctr}%</td><td class="num">${fmt(x.pages_seen)}${x.pages_seen_capped ? '+' : ''}</td><td class="gsc-maps">${(x.sitemaps || []).map(m =>
       `<div class="muted">${escapeHtml(String(m.path || '').replace(/^https?:\/\//, ''))} · ${fmt(m.submitted)} URLs${m.errors ? ` · <b>${fmt(m.errors)} errors</b>` : ''}${m.last_read ? ` · read ${ago(m.last_read)}` : ''}</div>`).join('') || '—'}</td></tr>`).join('')}</tbody></table>`;
   const col = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><thead><tr><th></th><th class="num">Clicks</th><th class="num">Impr.</th><th class="num">Pos.</th></tr></thead><tbody>${rows.map(r =>
     `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.clicks)}</td><td class="num">${fmt(r.impressions)}</td><td class="num">${r.position}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
