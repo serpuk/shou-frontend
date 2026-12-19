@@ -620,6 +620,19 @@
     <div class="panel-head"><div class="panel-title">Destinations</div><div class="panel-meta">page views per city / country (theshou.com city &amp; country pages + event pages of both sites) · where from = the visitor's country · counted from 15 Dec 2026</div></div>
     <div id="traffic-dest" class="loading">loading…</div>
   </div>
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Clicks out</div><div class="panel-meta">clicks on links leaving the page: tickets = an event page's link to the organiser / ticket seller · partner = Viator, Tiqets · app · the other Shou site · map · the host only is counted, never the link · from 19 Dec 2026</div></div>
+    <div id="traffic-clicks" class="loading">loading…</div>
+  </div>
+
+  <div class="sec-head" id="google-search"><div class="sec-title">Google Search</div><div class="sec-meta">Search Console, read-only · clicks / impressions from Google search · data is 2–3 days late</div></div>
+
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Search Console</div><div class="panel-meta"><span id="gsc-meta">pages seen = distinct pages Google showed at least once (the closest the API gets to "indexed")</span>
+      <select id="gsc-days" aria-label="Days" style="margin-left:8px"><option value="7">7 days</option><option value="28" selected>28 days</option><option value="90">90 days</option></select></div></div>
+    <div class="chart-wrap" id="gsc-chart-wrap" style="margin-bottom:12px" hidden><canvas id="chart-gsc"></canvas></div>
+    <div id="gsc-body" class="loading">loading…</div>
+  </div>
 
   <div class="sec-head" id="ai-usage"><div class="sec-title">AI usage (Gemini)</div><div class="sec-meta">searches and Gemini tokens per Brussels day · since 2026-11-11</div></div>
 
@@ -1935,6 +1948,7 @@ async function loadTraffic() {
     <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`
     + trafficWho(d);
   renderDestinations(d.destinations);
+  renderClicks(d);
 }
 // Destinations (backend api/_shared/traffic-destinations.js): cities, countries, where from → where to.
 function renderDestinations(x) {
@@ -1963,6 +1977,67 @@ function trafficWho(d) {
     + col('Devices · visits', d.devices || [], r => escapeHtml(r.name), r => `${fmt(r.visits)} <span class="muted">${Math.round(100 * r.visits / total)}%</span>`)
     + '</div>';
 }
+// Clicks out (backend hit-counter.js, 2026-12-19): per kind, top hosts, event pages by tickets clicks. Hosts come from
+// visitors' browsers: escaped.
+const CLICK_KIND = { tickets: 'Tickets & info', partner: 'Partners (Viator, Tiqets)', app: 'Open in the app', site: 'The other Shou site', map: 'Map / directions', out: 'Other links' };
+function renderClicks(d) {
+  const el = document.getElementById('traffic-clicks');
+  if (!el) return;
+  el.className = '';
+  if (d.clicks_total == null) { el.innerHTML = '<div class="empty">The backend counts clicks once it is deployed.</div>'; return; }
+  if (!d.clicks_total) { el.innerHTML = '<div class="empty">No clicks out counted yet in this range (counted from 19 Dec 2026).</div>'; return; }
+  const visits = d.total_visits || 0;
+  const tk = (d.click_kinds || []).find(k => k.kind === 'tickets');
+  const col = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
+    `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.clicks)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
+  el.innerHTML = `<div class="tr-ai"><b>${fmt(d.clicks_total)}</b> clicks out${tk ? ` · <b>${fmt(tk.clicks)}</b> to tickets &amp; info` : ''}${visits && tk ? ` <span class="muted">(${(100 * tk.clicks / visits).toFixed(1)} per 100 visits)</span>` : ''}</div>
+    <div class="tr-grid">${col('By kind', d.click_kinds || [], r => escapeHtml(CLICK_KIND[r.kind] || r.kind))}
+    ${col('Where to', d.top_out_hosts || [], r => `${escapeHtml(r.host)} <span class="pill neutral">${escapeHtml(r.kind)}</span>`)}
+    ${col('Events with the most ticket clicks', d.top_out_events || [], r => escapeHtml(r.path))}</div>`;
+}
+
+// Google Search (backend api/_shared/search-console.js → admin_search_console { days }): read-only Search Console data
+// per Shou property. Not set up → the three setup steps. Queries / pages come from Google: escaped.
+async function loadSearchConsole() {
+  const el = document.getElementById('gsc-body'), wrap = document.getElementById('gsc-chart-wrap');
+  if (!el) return;
+  const days = Number(document.getElementById('gsc-days').value) || 28;
+  const res = await adminRpc('admin_search_console', { days });
+  el.className = '';
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load Search Console: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; wrap.hidden = true; return; }
+  const d = res.data;
+  if (!d.available) {
+    wrap.hidden = true;
+    el.innerHTML = `<div class="empty" style="text-align:left">Search Console is not connected${d.reason && d.reason !== 'not set up' ? ` (${escapeHtml(d.reason)})` : ''}. One-time setup:<ol style="margin:8px 0 0 18px">${(d.setup || []).map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ol></div>`;
+    return;
+  }
+  const sites = (d.sites || []).filter(x => !x.error);
+  const errs = (d.sites || []).filter(x => x.error);
+  // chart: clicks per day, one bar set per site
+  const allDays = [...new Set(sites.flatMap(x => (x.days || []).map(r => r.day)))].sort();
+  wrap.hidden = !allDays.length;
+  killChart('chart-gsc');
+  if (allDays.length) {
+    const COL = { 'theshou.com': '#1a73e8', 'shou.be': '#0d9488' };
+    charts['chart-gsc'] = new Chart(document.getElementById('chart-gsc'), {
+      type: 'bar',
+      data: { labels: allDays, datasets: sites.map(x => { const m = new Map((x.days || []).map(r => [r.day, r.clicks])); return { label: `${x.site} clicks`, data: allDays.map(k => m.get(k) || 0), backgroundColor: COL[x.site] || '#9334e6', borderWidth: 0, borderRadius: 2 }; }) },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: true, position: 'bottom' } },
+        scales: { x: { stacked: true, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 }, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f1f3f4' } } } },
+    });
+  }
+  const summary = `<table><thead><tr><th>Site</th><th class="num">Clicks</th><th class="num">Impressions</th><th class="num">CTR</th><th class="num">Pages seen</th><th>Sitemaps</th></tr></thead><tbody>${sites.map(x =>
+    `<tr><td><b>${escapeHtml(x.site)}</b> <span class="muted">${escapeHtml(x.from)} → ${escapeHtml(x.to)}</span></td><td class="num">${fmt(x.clicks)}</td><td class="num">${fmt(x.impressions)}</td><td class="num">${x.ctr}%</td><td class="num">${fmt(x.pages_seen)}${x.pages_seen_capped ? '+' : ''}</td><td>${(x.sitemaps || []).map(m =>
+      `<div class="muted">${escapeHtml(String(m.path || '').replace(/^https?:\/\//, ''))} · ${fmt(m.submitted)} URLs${m.errors ? ` · <b>${fmt(m.errors)} errors</b>` : ''}${m.last_read ? ` · read ${ago(m.last_read)}` : ''}</div>`).join('') || '—'}</td></tr>`).join('')}</tbody></table>`;
+  const col = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><thead><tr><th></th><th class="num">Clicks</th><th class="num">Impr.</th><th class="num">Pos.</th></tr></thead><tbody>${rows.map(r =>
+    `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.clicks)}</td><td class="num">${fmt(r.impressions)}</td><td class="num">${r.position}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
+  el.innerHTML = summary
+    + sites.map(x => `<div class="tr-grid" style="margin-top:16px">${col(`${x.site} · top searches`, x.top_queries || [], r => escapeHtml(r.query))}${col(`${x.site} · top pages`, x.top_pages || [], r => escapeHtml(String(r.page || '').replace(/^https?:\/\/(www\.)?/, '')))}</div>`).join('')
+    + errs.map(x => `<div class="empty">${escapeHtml(x.site)}: ${escapeHtml(x.error)}</div>`).join('')
+    + `<div class="panel-meta" style="margin-top:8px">${d.cached ? 'from the 6-hour cache · ' : ''}generated ${ago(d.generated_at)}</div>`;
+}
+document.getElementById('gsc-days').addEventListener('change', () => loadSearchConsole().catch(err => console.error('search console reload failed:', err)));
+
 // The chart: one bar per day (oldest left), Visits or Page views, stacked by site when both sites are shown.
 let trafficData = null;
 function drawTrafficChart() {
@@ -2195,7 +2270,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadSearchConsole(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
@@ -2349,7 +2424,7 @@ function boot() {
 const ADMIN_TABS = {
   today: ['Key numbers', 'Country health', 'System health', 'Event submissions'],
   events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country'],
-  visitors: ['Traffic', 'Audience', 'AI usage'],
+  visitors: ['Traffic', 'Google Search', 'Audience', 'AI usage'],
   business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage'],
 };
 // Long detail panels start folded (a visitor's own choice wins once made).
@@ -2519,7 +2594,7 @@ layoutAdmin();
 // the others are fixed to. Keep in step with the panels' calls (ccArgs) and the backend (admin-rpc.js / admin-catalog.js).
 const SCOPE = {
   'Country health': 'cc', 'System health': 'Belgium', 'Key numbers': 'cc', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc-be',
-  'Translation pipeline': 'cc-be', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)',
+  'Translation pipeline': 'cc-be', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)', 'Google Search': 'Both sites',
   'Audience': 'app.shou.be users', 'AI usage': 'cc',
 };
 function updateScopeTags() {
