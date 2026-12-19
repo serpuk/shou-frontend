@@ -31,7 +31,19 @@ const FIXTURES = {
     top_countries: [{ country: 'BE', visits: 15, hits: 40 }, { country: 'FR', visits: 6, hits: 17 }], browsers: [{ name: 'Chrome', visits: 12 }, { name: 'Safari', visits: 9 }],
     devices: [{ name: 'mobile', visits: 14 }, { name: 'desktop', visits: 7 }],
     destinations: { cities: [{ site: 'theshou.com', city: 'London', country: 'GB', views: 22 }, { site: 'shou.be', city: '<b>Gent</b>', country: 'BE', views: 9 }],
-      countries: [{ country: 'GB', views: 22 }, { country: 'BE', views: 9 }], from_to: [{ from: 'BE', to: 'London', to_country: 'GB', views: 7 }] } },
+      countries: [{ country: 'GB', views: 22 }, { country: 'BE', views: 9 }], from_to: [{ from: 'BE', to: 'London', to_country: 'GB', views: 7 }] },
+    // Clicks out (2026-12-19): a host with markup checks the escaping.
+    clicks_total: 9, click_kinds: [{ kind: 'tickets', clicks: 6 }, { kind: 'partner', clicks: 2 }, { kind: 'app', clicks: 1 }],
+    top_out_hosts: [{ kind: 'tickets', host: 'ticketmaster.be', clicks: 5 }, { kind: 'partner', host: 'viator.com', clicks: 2 }, { kind: 'tickets', host: '<img src=x onerror="window.__xss3=1">', clicks: 1 }],
+    top_out_events: [{ path: 'shou.be/e/jazz-night-ab12', clicks: 4 }] },
+  // Google Search (backend api/_shared/search-console.js): one property read, one refused; a query with markup.
+  admin_search_console: { available: true, days: 28, generated_at: new Date().toISOString(), sites: [
+    { site: 'shou.be', property: 'sc-domain:shou.be', from: '2026-11-19', to: today, clicks: 140, impressions: 9200, ctr: 1.5, pages_seen: 3100, pages_seen_capped: false,
+      days: [{ day: today, clicks: 9, impressions: 400, position: 14.2 }],
+      top_queries: [{ query: 'concerts brussels', clicks: 20, impressions: 800, ctr: 2.5, position: 7.1 }, { query: '<img src=x onerror="window.__xss4=1">', clicks: 1, impressions: 3, ctr: 33.3, position: 2 }],
+      top_pages: [{ page: 'https://shou.be/tonight', clicks: 30, impressions: 1200, ctr: 2.5, position: 6.4 }],
+      sitemaps: [{ path: 'https://shou.be/sitemap.xml', last_read: new Date().toISOString(), pending: false, errors: 0, warnings: 0, submitted: 26000 }] },
+    { site: 'theshou.com', property: 'https://theshou.com/', error: 'Search Console query: HTTP 403 — User does not have sufficient permission' }] },
   admin_sources_overview: { days: [today], sources: [
     { source: 'uitdatabank', type: 'api', health: 'ok', reason: '', interval_h: 12, last_started_at: new Date().toISOString(), last_status: 'success', runs: 2, failures: 0, fetched_last: 9000, fetched_usual: 9000, created: 10, updated_last: 5, spark: [9000], history: [] },
     { source: 'feed_paris_x', type: 'collect', label: 'feed · collect · FR', country: 'FR', health: 'ok', reason: '', interval_h: 24, last_started_at: new Date().toISOString(), last_status: 'success', runs: 1, failures: 0, fetched_last: 40, fetched_usual: 40, created: 0, updated_last: 0, spark: [40], history: [] }] },
@@ -125,6 +137,12 @@ function serve() {
     ['Traffic: destinations — cities, countries, where from → where to', async () => { const t = await page.textContent('#traffic-dest');
       return /London/.test(t) && /United Kingdom/.test(t) && /Belgium → London/.test(t) && (await page.$$('#traffic-dest b')).length === 0; }],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
+    ['Traffic: clicks out by kind, hosts, ticket clicks per 100 visits, escaped', async () => { const t = await page.textContent('#traffic-clicks');
+      return /9 clicks out/.test(t) && /6 to tickets/.test(t) && /28\.6 per 100 visits/.test(t) && /ticketmaster\.be/.test(t) && /Partners \(Viator, Tiqets\)/.test(t)
+        && (await page.$$('#traffic-clicks img')).length === 0 && !(await page.evaluate(() => window.__xss3)); }],
+    ['Google Search: totals per site, top searches, a refused property, a chart, escaped', async () => { const t = await page.textContent('#gsc-body');
+      return /shou\.be/.test(t) && /9,200/.test(t) && /3,100/.test(t) && /concerts brussels/.test(t) && /26k URLs/.test(t) && /HTTP 403/.test(t)
+        && await page.evaluate(() => !!charts['chart-gsc']) && (await page.$$('#gsc-body img')).length === 0 && !(await page.evaluate(() => window.__xss4)); }],
     ['All countries (default): both sources, no country sent', async () => (await page.$$('#tbl-runs tr.src-row')).length === 2 && countryCalls.size === 0
       && (await page.inputValue('#countryPicker')) === 'ALL'],
     ['All countries: Key numbers read every country (no country filter)', async () => eventReads.length >= 2 && eventReads.every(u => !/[?&]country=/.test(u))],
