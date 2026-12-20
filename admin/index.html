@@ -249,6 +249,12 @@
   .muted { color: var(--text-2); }
   table.cov td.num, table.cov th.num { white-space: nowrap; padding-left: 18px; }
   table.cov .cities { padding-left: 16px; }
+  table.vr td.num, table.vr th.num { white-space: nowrap; padding-left: 14px; }
+  .vr-bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--bg-soft); border: 1px solid var(--border); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .vr-bar > i { display: block; height: 100%; background: var(--blue); }
+  .vr-bar.ok > i { background: var(--green); }
+  details.vr-country { margin: 8px 0; } details.vr-country summary { cursor: pointer; padding: 4px 0; }
+  table.vr-feeds td { font-size: 12px; padding: 5px 10px 5px 0; } table.vr-feeds td.err { color: var(--red); max-width: 420px; overflow-wrap: anywhere; }
   table.gap td.num, table.gap th.num { white-space: nowrap; text-align: center; padding: 4px 6px; }
   table.gap td.g0 { background: rgba(255, 80, 80, .22); } table.gap td.g1 { background: rgba(255, 170, 60, .18); }
   tbody tr:last-child td { border-bottom: 0; }
@@ -605,6 +611,13 @@
     <div id="gap-cities" class="loading">loading…</div>
   </div>
 
+  <div class="sec-head" id="venue-registry"><div class="sec-title">Venue feeds per country</div><div class="sec-meta">venue_sources by status, per city · target: ≥ 30 live feeds per wave-1 country · read-only</div></div>
+
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Feeds vs the target</div><div class="panel-meta" id="vr-meta">—</div></div>
+    <div id="vr-countries" class="loading">loading…</div>
+  </div>
+
   <div class="sec-head" id="traffic"><div class="sec-title">Traffic</div><div class="sec-meta">our own cookieless counter · theshou.com pages + shou.be event pages · since 2026-12-14</div></div>
 
   <div class="panel" style="margin-bottom: 12px;">
@@ -807,7 +820,7 @@ document.getElementById('countryPicker').addEventListener('change', e => {
   ADMIN_COUNTRY = /^([A-Z]{2}|ALL)$/.test(e.target.value) ? e.target.value : 'ALL';
   setGapCountry();
   updateScopeTags();
-  Promise.all([loadOverview(), loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog(), loadTranslations()]).catch(err => console.error('country reload failed:', err));
+  Promise.all([loadOverview(), loadIngestion(), loadSubmissions(), loadGaps(), loadAiUsage(), loadCountryHealth(), loadCatalog(), loadTranslations(), loadVenueRegistry()]).catch(err => console.error('country reload failed:', err));
 });
 // Same { data, error } shape as sb.rpc(), so the panels didn't have to change.
 async function adminRpc(fn, args) {
@@ -1798,6 +1811,48 @@ async function loadCountryHealth() {
     </div>`;
 }
 
+// Venue feeds per country (backend api/_shared/venue-registry.js → admin_venue_registry, 2026-12-20): venue_sources rows per
+// country by status (probation / active / covered / collect / disabled), live feeds (active in Belgium, collect abroad) against
+// the target of ≥ 30 per wave-1 country (GB, FR, NL), failing feeds with their last error, events in the next 30 days, per city.
+// Follows the Country picker (All = every country). Feed names, cities and errors come from strangers' sites: escaped.
+const VR_STATUSES = ['probation', 'active', 'covered', 'collect', 'disabled'];
+let vrSeq = 0;
+async function loadVenueRegistry() {
+  const el = document.getElementById('vr-countries'), meta = document.getElementById('vr-meta');
+  const seq = ++vrSeq;
+  el.className = 'loading'; el.textContent = 'loading…';
+  const res = await adminRpc('admin_venue_registry', ccArgs());
+  if (seq !== vrSeq) return;
+  el.className = '';
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load the venue registry: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; return; }
+  const d = res.data, target = d.target || 30, wave1 = d.wave1 || [];
+  meta.textContent = `live = active in Belgium, collect abroad · target ≥ ${target} live feeds per wave-1 country (${wave1.map(countryName).join(', ')})`
+    + (d.only ? '' : ` · ${fmt(d.wave1_meeting || 0)} of ${fmt(wave1.length)} meet it`) + ` · events = next ${d.soon_days || 30} days`
+    + (d.events_error ? ` · events not read: ${d.events_error}` : '') + ccNote();
+  const rows = d.countries || [];
+  const missing = (d.wave1_missing || []).filter(cc => !d.only || cc === d.only);
+  const missNote = missing.length ? `<div class="empty" style="text-align:left;padding:4px 0 8px">No feed at all yet: ${missing.map(cc => escapeHtml(countryName(cc))).join(', ')} (wave 1).</div>` : '';
+  if (!rows.length) { el.innerHTML = missNote + '<div class="empty">No venue feeds in this country.</div>'; return; }
+  const goal = c => c.target == null ? `<b>${fmt(c.live)}</b> <span class="muted">(no target)</span>`
+    : `<b>${fmt(c.live)}</b> / ${fmt(c.target)} <span class="vr-bar${c.meets ? ' ok' : ''}"><i style="width:${Math.min(100, Math.round((c.live / c.target) * 100))}%"></i></span>`
+      + (c.meets ? ' <span class="pill ok">meets</span>' : ` <span class="pill ${c.wave1 ? 'warn' : 'neutral'}">${fmt(c.short)} short</span>`);
+  const ev = n => n == null ? '<span class="muted">?</span>' : fmt(n);
+  el.innerHTML = missNote + `<table class="vr"><thead><tr><th>Country</th><th>Live feeds vs target</th>${VR_STATUSES.map(s => `<th class="num">${s}</th>`).join('')}
+    <th class="num">Failing</th><th class="num">Events next ${d.soon_days || 30} days</th><th class="num">Cities</th></tr></thead><tbody>${rows.map(c => `<tr data-cc="${escapeHtml(c.country)}">
+      <td><b>${escapeHtml(countryName(c.country))}</b>${c.wave1 ? ' <span class="pill run">wave 1</span>' : ''}</td>
+      <td>${goal(c)}</td>
+      ${VR_STATUSES.map(s => `<td class="num">${fmt((c.by_status || {})[s] || 0)}</td>`).join('')}
+      <td class="num">${c.failing ? `<span class="pill err">${fmt(c.failing)}</span>` : '0'}</td>
+      <td class="num">${ev(c.events30)}</td><td class="num">${fmt((c.cities || []).length)}</td></tr>`).join('')}</tbody></table>`
+    + rows.map(c => `<details class="vr-country"${d.only ? ' open' : ''}><summary><b>${escapeHtml(countryName(c.country))}</b> <span class="muted">· ${fmt(c.feeds)} feeds · per city: ${(c.cities || []).slice(0, 12)
+        .map(x => `${escapeHtml(x.city || '(no city)')} ${fmt(x.live)}/${fmt(x.feeds)}`).join(' · ')}${(c.cities || []).length > 12 ? ' …' : ''}</span></summary>
+      <table class="vr-feeds"><thead><tr><th>Status</th><th>Kind</th><th>Feed</th><th>City</th><th class="num">Events</th><th class="num">Last run</th><th>Last error</th></tr></thead><tbody>${(c.list || []).map(f => `<tr>
+        <td><span class="pill ${f.failing ? 'err' : f.live ? 'ok' : f.status === 'disabled' ? 'neutral' : 'warn'}">${escapeHtml(f.status || '?')}</span></td>
+        <td>${escapeHtml(f.kind || '')}</td><td title="${escapeHtml(f.slug)}">${escapeHtml(f.name || f.slug)}</td><td>${escapeHtml(f.city || '—')}</td>
+        <td class="num">${ev(f.events30)}</td><td class="num">${f.last_count == null ? '—' : fmt(f.last_count)}</td>
+        <td class="err">${f.last_error ? escapeHtml(f.last_error) : ''}${f.fail_streak ? ` <span class="muted">(${fmt(f.fail_streak)}× in a row)</span>` : ''}</td></tr>`).join('')}</tbody></table></details>`).join('');
+}
+
 // Coverage gaps (backend api/_shared/coverage-gaps.js → admin_coverage_gaps): per theshou.com city, the
 // next 7 local days × the interests its pages carry; a cell under the minimum (5) is a gap — where more
 // sources are needed. Red = none, amber = some but under the minimum. Escaped throughout.
@@ -2273,7 +2328,7 @@ async function reloadAll() {
   document.getElementById('refreshBtn').textContent = '⟲ Loading…';
   try {
     await loadOverview();
-    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadSearchConsole(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
+    await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadVenueRegistry(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadSearchConsole(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage()]);
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
@@ -2426,7 +2481,7 @@ function boot() {
 // badges from what the panels already show. Moves DOM nodes only: every id and load function stays as it was.
 const ADMIN_TABS = {
   today: ['Key numbers', 'Country health', 'System health', 'Event submissions'],
-  events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country'],
+  events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country', 'Venue feeds per country'],
   visitors: ['Traffic', 'Google Search', 'Audience', 'AI usage'],
   business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage'],
 };
@@ -2598,7 +2653,7 @@ layoutAdmin();
 const SCOPE = {
   'Country health': 'cc', 'System health': 'Belgium', 'Key numbers': 'cc', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc-be',
   'Translation pipeline': 'cc-be', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)', 'Google Search': 'Both sites',
-  'Audience': 'app.shou.be users', 'AI usage': 'cc',
+  'Audience': 'app.shou.be users', 'AI usage': 'cc', 'Venue feeds per country': 'cc',
 };
 function updateScopeTags() {
   document.querySelectorAll('.sec-head').forEach(h => {

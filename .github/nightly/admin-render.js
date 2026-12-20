@@ -22,6 +22,18 @@ const FIXTURES = {
     gaps: [{ day: today, interest: 'concerts', n: 0 }], gap_count: 3, cells: 14, by_interest: [{ interest: 'concerts', gap_days: 3, in_season: true }, { interest: 'theatre', gap_days: 0, in_season: true }] }] },
   admin_ai_usage: { available: true, days: [{ day: today, searches: { search: 120, search_cached: 40, 'search_abroad:GB': 3 }, models: { 'gemini-3.5-flash-lite': { calls: 80, in: 400000, out: 20000 } } }], sample: [] },
   admin_countries: ['BE', 'FR', 'GB'],
+  // Venue feeds per country (backend api/_shared/venue-registry.js summarize): GB meets the target, FR is short, Belgium has
+  // none; NL has no feed at all; a feed error with markup checks the escaping.
+  admin_venue_registry: (() => {
+    const c = (country, live, o = {}) => ({ country, wave1: ['GB', 'FR', 'NL'].includes(country), target: country === 'BE' ? null : 30, feeds: live + 1,
+      by_status: { probation: 0, active: country === 'BE' ? live : 0, covered: 0, collect: country === 'BE' ? 0 : live, disabled: 1 }, other_status: 0,
+      live, failing: 1, live_ok: live - 1, meets: country === 'BE' ? null : live >= 30, short: country === 'BE' ? null : Math.max(0, 30 - live), events30: live * 20,
+      cities: [{ city: country === 'GB' ? 'London' : country === 'FR' ? 'Paris' : 'Gent', feeds: live + 1, live, failing: 1, events30: live * 20 }],
+      list: [{ slug: `feed_${country.toLowerCase()}_x`, name: `Test hall ${country}`, kind: 'ics', status: country === 'BE' ? 'active' : 'collect', city: null, live: true, failing: true,
+        fail_streak: 2, last_error: '<img src=x onerror="window.__xss5=1"> HTTP 500', last_run_at: new Date().toISOString(), last_count: 0, events30: 0 }], ...o });
+    return { today, soon_days: 30, target: 30, wave1: ['GB', 'FR', 'NL'], only: null, events_read: true, wave1_meeting: 1, wave1_missing: ['NL'],
+      countries: [c('GB', 34), c('FR', 12), c('BE', 80)] };
+  })(),
   // Traffic (backend api/_shared/hit-counter.js summarize): a path with markup checks the panel escapes visitor-sent text.
   admin_traffic: { available: true, site: 'all', total: 57, total_visits: 21, days: [{ day: today, hits: 57, visits: 21, sites: { 'theshou.com': 40, 'shou.be': 17 }, site_visits: { 'theshou.com': 13, 'shou.be': 8 } }],
     top_pages: [{ path: 'theshou.com/london', hits: 22 }, { path: 'shou.be/e/*', hits: 17 }, { path: 'theshou.com/<img src=x onerror="window.__xss2=1">', hits: 1 }],
@@ -71,6 +83,8 @@ const BY_COUNTRY = {
     ai: { search: { available: true, searches: 7, ai: 5, capped: 0 }, ingest: { available: true, calls: 12, in: 40000, out: 900, steps: { classify: 10, activities: 2 } } },
     pages: { country_page: { ready: false, missing: ['2 more cities with 50+ events'], covered_cities: 1, sources: 16, events: 1200, top_cities: [] },
       cities: [{ key: 'paris', name: 'Paris', url: 'https://theshou.com/paris', events_next7: 300, thin: false }] } }),
+  admin_venue_registry: cc => ({ ...FIXTURES.admin_venue_registry, only: cc, wave1_missing: cc === 'NL' ? ['NL'] : [],
+    countries: FIXTURES.admin_venue_registry.countries.filter(c => c.country === cc) }),
   admin_ai_usage: cc => ({ available: true, country: cc, per_country: true, sample: [],
     days: [{ day: today, searches: { ['search_abroad:' + cc]: 7, ['search_abroad_ai:' + cc]: 5, ['search_abroad_capped:' + cc]: 1, ['search_capped:' + cc]: 4 }, models: {} }] }),
 };
@@ -125,6 +139,11 @@ function serve() {
     ['Coverage per country: a table', async () => (await page.$$('#cov-countries table tr')).length >= 2],
     ['Coverage gaps: a grid with red cells', async () => (await page.$$('#gap-cities td.g0')).length >= 1],
     ['AI usage: a table', async () => (await page.$$('#ai-searches table tr')).length >= 2],
+    ['Venue feeds per country: a row per country, live vs the target, NL without feeds, errors escaped', async () => {
+      const t = await page.textContent('#vr-countries');
+      return (await page.$$('#vr-countries table.vr tbody tr')).length === 3 && /34 \/ 30/.test(t) && /meets/.test(t) && /18 short/.test(t)
+        && /No feed at all yet: Netherlands/.test(t) && (await page.$$('#vr-countries details.vr-country')).length === 3
+        && /<img src=x/.test(t) && (await page.$$('#vr-countries img')).length === 0 && !(await page.evaluate(() => window.__xss5)); }],
     ['Traffic: views per day, top lists, AI assistants', async () => (await page.$$('#traffic-days-tbl table tbody tr')).length === 2
       && /theshou\.com\/london/.test(await page.textContent('#traffic-top')) && /AI assistants: 12/.test(await page.textContent('#traffic-top'))
       && (await page.$$('#traffic-top .tr-grid:not(.tr-who) .tr-col')).length === 3],
@@ -154,7 +173,10 @@ function serve() {
   const pick = async cc => { await page.selectOption('#countryPicker', cc); await page.waitForTimeout(1200); };
   const frChecks = [
     ['country picker lists Belgium, France, United Kingdom', async () => (await page.$$eval('#countryPicker option', o => o.map(x => x.value))).join() === 'ALL,BE,FR,GB'],
-    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health', 'admin_events_per_day', 'admin_events_by_category', 'admin_source_counts', 'admin_top_venues', 'admin_quality_counts', 'admin_machine_translations_per_day', 'admin_translation_health', 'admin_other_candidates'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: every filtered panel asked for FR', async () => ['admin_sources_overview', 'admin_venue_submissions', 'admin_ai_usage', 'admin_coverage_gaps', 'admin_country_health', 'admin_events_per_day', 'admin_events_by_category', 'admin_source_counts', 'admin_top_venues', 'admin_quality_counts', 'admin_machine_translations_per_day', 'admin_translation_health', 'admin_other_candidates', 'admin_venue_registry'].every(f => countryCalls.has(`${f}:FR`))],
+    ['France: Venue feeds per country shows France only, opened', async () => (await page.$$eval('#vr-countries table.vr tbody tr', r => r.map(x => x.dataset.cc))).join() === 'FR'
+      && (await page.$$('#vr-countries details[open]')).length === 1
+      && /^France\|scope-tag cc/.test(await page.$eval('.blk[data-title="Venue feeds per country"] .scope-tag', e => e.textContent + '|' + e.className).catch(() => ''))],
     ['France: country health card with verdict and five parts', async () => (await page.isVisible('#country-health'))
       && /Is France healthy today\?/.test(await page.textContent('#ch-title')) && /watch/.test(await page.textContent('.ch-verdict'))
       && (await page.$$('#ch-body .ch-box')).length === 5 && /410/.test(await page.textContent('#ch-events')) && /READY|not yet/.test(await page.textContent('#ch-pages'))],
