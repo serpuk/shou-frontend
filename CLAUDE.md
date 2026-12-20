@@ -46,6 +46,12 @@ credentials, or personal data.
   next 30 days, cities with 50+ events vs the threshold, sources, collect feeds (failing), cities, share with a map position
   (approximate = the feed venue's). The threshold (owner, 2026-12-03: ≥ 3 cities with ≥ 50 upcoming events each, from
   ≥ 10 sources; backend `THRESHOLD`) is when a country gets its theshou.com page; before that it has city pages. City names come from feeds: escaped.
+  **Venue feeds per country** (`#venue-registry`, 2026-12-20, venue-registry): backend `admin_venue_registry` (`api/_shared/venue-registry.js`):
+  per country the venue_sources rows by status (probation / active / covered / collect / disabled), live feeds (active in Belgium,
+  collect abroad) against the target ≥ 30 per wave-1 country (GB, FR, NL; a bar + "meets" / "N short"), failing feeds, events in the
+  next 30 days, then per country a fold with its cities and every feed (status, kind, city, events, last error). Follows the Country
+  picker (scope tag 'cc'; a picked country opens its fold). Wave-1 countries without a feed are named. Feed names / errors escaped.
+  Render check: fixture `admin_venue_registry` (+ BY_COUNTRY) and two checks.
   The Translations chart counts Gemini translations only (`admin_machine_translations_per_day`,
   falling back to `admin_translations_per_day`): agenda.brussels's own NL/EN texts aren't work.
 - **SEO:** the app canonicals every URL to `https://app.shou.be/`; per-event SEO lives
