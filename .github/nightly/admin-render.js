@@ -10,6 +10,16 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const today = new Date().toISOString().slice(0, 10);
 const days = n => Array.from({ length: n }, (_, i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10));
 const FIXTURES = {
+  // Places cost per property (backend api/_shared/places-meter.js report): two months; the older one has a request type
+  // without a known price (→ "price unknown"); a name with markup checks the escaping.
+  admin_places_cost: { available: true, currency: 'USD', prices: { nearby: 0.035, text: 0.035, photo: 0.007, details: 0 }, months: [
+    { month: today.slice(0, 7), total_calls: 145, cached: 3, cost_usd: 1.36, rows: [
+      { key: 'h:1', kind: 'hotel', name: 'Hotel One', slug: 'hotel-one', calls: { nearby: 7, text: 3, photo: 50, details: 2 }, cached: 3, total_calls: 62, cost_usd: 0.7 },
+      { key: 'u:2', kind: 'apartment', name: '<img src=x onerror="window.__xss6=1">Flat', slug: 'flat', calls: { nearby: 0, text: 1, photo: 50, details: 0 }, cached: 0, total_calls: 51, cost_usd: 0.385 },
+      { key: 'preview', kind: 'preview', name: 'Hotel instant previews (theshou.com/hotels)', slug: null, calls: { nearby: 6, text: 0, photo: 0, details: 0 }, cached: 0, total_calls: 6, cost_usd: 0.21 },
+      { key: 'photos:unmatched', kind: 'photos', name: 'Guest-page photos of places no longer in any picks', slug: null, calls: { nearby: 0, text: 0, photo: 26, details: 0 }, cached: 0, total_calls: 26, cost_usd: 0.182 }] },
+    { month: '2026-11', total_calls: 4, cached: 0, cost_usd: null, rows: [
+      { key: 'h:1', kind: 'hotel', name: 'Hotel One', slug: 'hotel-one', calls: { nearby: 4, text: 0, photo: 0, details: 0 }, cached: 0, total_calls: 4, cost_usd: null }] }] },
   admin_ingest_ai: { available: true, days: [{ day: today, countries: [
     { country: 'BE', calls: 412, in: 1200000, out: 80000, steps: { classify: 30, tags: 380, activities: 2 }, models: { 'gemini-3.5-flash': { calls: 380, in: 1100000, out: 75000 } } },
     { country: 'GB', calls: 12, in: 40000, out: 900, steps: { classify: 10, activities: 2 }, models: { 'gemini-3.5-flash-lite': { calls: 12, in: 40000, out: 900 } } },
@@ -258,6 +268,13 @@ function serve() {
     ['tabs: a section folds and unfolds', async () => { const h = '.blk[data-title="Traffic"] > .sec-head';
       await page.click(h); const off = !(await page.isVisible('#traffic-days-tbl')); await page.click(h);
       return off && (await page.isVisible('#traffic-days-tbl')); }],
+    ['Places cost per property: a table per month, cost, cache, price unknown, escaped', async () => {
+      await page.click('.tab-btn[data-tab="business"]'); await page.waitForTimeout(200);
+      const t = await page.textContent('#pc-body');
+      return (await page.isVisible('#pc-body')) && (await page.$$('#pc-body table.pc')).length === 2 && (await page.$$('#pc-body table.pc tbody tr')).length === 5
+        && /Hotel One/.test(t) && /\$0\.70/.test(t) && /\$1\.36/.test(t) && /3 answered from cache/.test(t) && /price unknown/.test(t)
+        && /Nearby \$35 \/ 1,000/.test(await page.textContent('#pc-meta'))
+        && /<img src=x/.test(t) && (await page.$$('#pc-body img')).length === 0 && !(await page.evaluate(() => window.__xss6)); }],
     ['tabs: every section landed in a tab', async () => (await page.$$eval('main > :not(.tab-pane)', els => els.length)) === 0
       && (await page.$$('.tab-pane .blk')).length >= 13],
   ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
