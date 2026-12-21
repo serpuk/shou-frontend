@@ -2013,11 +2013,18 @@ async function loadTraffic() {
   const ai = d.ai || [];
   const dr = d.drill || {};
   const byCountry = list => (list || []).map(x => [escapeHtml(countryName(x.key)), x.n]);
-  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}${trafficHours ? ' <span class="muted">· lists: today so far</span>' : ''}</div>
+  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}${trafficHours ? ' <span class="muted">· lists: today so far</span>' : ''}</div>${crawlersLine(d.crawlers)}
     <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path), r => byCountry((dr.page_countries || {})[r.path]))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''), r => byCountry((dr.ref_countries || {})[r.host]))}</div>`
     + trafficWho(d);
   renderDestinations(d.destinations);
   renderClicks(d);
+}
+// AI / search crawlers that reached our pages (2026-12-21, backend api/_shared/ai-crawlers.js): the browser counter never
+// sees them. Requests that reached the server only (cached copies aren't counted); names as the crawlers claim them.
+function crawlersLine(c) {
+  if (!Array.isArray(c)) return '';
+  const body = c.length ? c.map(x => `<span title="${escapeHtml(x.company || '')} · shou.be ${fmt((x.sites || {})['shou.be'] || 0)} · theshou.com ${fmt((x.sites || {})['theshou.com'] || 0)}">${escapeHtml(x.name)} <b>${fmt(x.n)}</b></span>`).join(' · ') : '<span class="muted">none counted yet</span>';
+  return `<div class="tr-ai" data-crawlers>AI &amp; search crawlers: ${body} <span class="muted">· requests that reached the server (cached pages not counted)</span></div>`;
 }
 // One level of drill-down (2026-12-21, owner; backend hit-counter.js drillDown, counted from that day): a row with sub-rows
 // becomes a <details> that opens its top 8; label = escaped HTML, sub = [[escaped label, n]] or null / [] (a plain row).

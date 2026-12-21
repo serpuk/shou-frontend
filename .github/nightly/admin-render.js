@@ -40,6 +40,7 @@ const FIXTURES = {
     top_events: [{ path: 'shou.be/e/jazz-night-ab12', hits: 9 }],
     top_refs: [{ host: 'direct', hits: 30, ai: null }, { host: 'chatgpt.com', hits: 12, ai: 'ChatGPT' }, { host: 'google.com', hits: 10, ai: null }],
     ai: [{ name: 'ChatGPT', hits: 12 }], ai_total: 12,
+    crawlers: [{ name: 'Googlebot', company: 'Google', n: 140, sites: { 'shou.be': 120, 'theshou.com': 20 } }, { name: '<b>ClaudeBot</b>', company: 'Anthropic', n: 5, sites: { 'shou.be': 5 } }],
     top_countries: [{ country: 'BE', visits: 15, hits: 40 }, { country: 'FR', visits: 6, hits: 17 }], browsers: [{ name: 'Chrome', visits: 12 }, { name: 'Safari', visits: 9 }],
     devices: [{ name: 'mobile', visits: 14 }, { name: 'desktop', visits: 7 }],
     destinations: { cities: [{ site: 'theshou.com', city: 'London', country: 'GB', views: 22 }, { site: 'shou.be', city: '<b>Gent</b>', country: 'BE', views: 9 }],
@@ -168,6 +169,10 @@ function serve() {
       await page.evaluate(() => document.querySelectorAll('#traffic-top details.tr-dd').forEach(x => { x.open = true; }));
       const all = await page.textContent('#traffic-top');
       return all.includes('United Kingdom') && all.includes('shou.be/e/*') && (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss4)); }],
+    ['Traffic: AI & search crawlers line (escaped)', async () => {
+      const t = await page.textContent('#traffic-top [data-crawlers]').catch(() => '');
+      return /AI & search crawlers: Googlebot 140/.test(t) && /<b>ClaudeBot<\/b> 5/.test(t);
+    }],
     ['Traffic: Last 24 hours = an hourly chart (24 bars)', async () => {
       await page.evaluate(() => { const x = document.getElementById('traffic-days'); x.value = '24h'; x.dispatchEvent(new Event('change')); });
       await page.waitForFunction(() => charts['chart-traffic'] && charts['chart-traffic'].data.labels.length === 24, null, { timeout: 5000 }).catch(() => {});
