@@ -47,7 +47,12 @@ const FIXTURES = {
     // Clicks out (2026-12-19): a host with markup checks the escaping.
     clicks_total: 9, click_kinds: [{ kind: 'tickets', clicks: 6 }, { kind: 'partner', clicks: 2 }, { kind: 'app', clicks: 1 }],
     top_out_hosts: [{ kind: 'tickets', host: 'ticketmaster.be', clicks: 5 }, { kind: 'partner', host: 'viator.com', clicks: 2 }, { kind: 'tickets', host: '<img src=x onerror="window.__xss3=1">', clicks: 1 }],
-    top_out_events: [{ path: 'shou.be/e/jazz-night-ab12', clicks: 4 }] },
+    top_out_events: [{ path: 'shou.be/e/jazz-night-ab12', clicks: 4 }],
+    // 2026-12-21: page language, one level of drill-down (a referrer with markup checks the escaping), 24 hourly totals.
+    languages: [{ lang: 'fr', visits: 9, hits: 20 }, { lang: 'en', visits: 8, hits: 25 }],
+    drill: { page_countries: { 'theshou.com/london': [{ key: 'GB', n: 12 }, { key: 'BE', n: 6 }] }, country_pages: { BE: [{ key: 'shou.be/e/*', n: 11 }] },
+      ref_countries: { 'google.com': [{ key: 'FR', n: 4 }] }, country_refs: { BE: [{ key: '<img src=x onerror="window.__xss4=1">', n: 2 }] } },
+    hours: Array.from({ length: 24 }, (_, i) => ({ hour: new Date(Date.now() - (23 - i) * 3600e3).toISOString().slice(0, 13), hits: i, visits: Math.floor(i / 2), sites: { 'theshou.com': i, 'shou.be': 0 }, site_visits: { 'theshou.com': Math.floor(i / 2), 'shou.be': 0 } })) },
   // Google Search (backend api/_shared/search-console.js): one property read, one refused; a query with markup.
   admin_search_console: { available: true, days: 28, generated_at: new Date().toISOString(), sites: [
     { site: 'shou.be', property: 'sc-domain:shou.be', from: '2026-11-19', to: today, clicks: 140, impressions: 9200, ctr: 1.5, pages_seen: 3100, pages_seen_capped: false,
@@ -156,6 +161,21 @@ function serve() {
     ['Traffic: destinations — cities, countries, where from → where to', async () => { const t = await page.textContent('#traffic-dest');
       return /London/.test(t) && /United Kingdom/.test(t) && /Belgium → London/.test(t) && (await page.$$('#traffic-dest b')).length === 0; }],
     ['Traffic: escapes visitor-sent paths', async () => (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss2))],
+    ['Traffic: page language + one-level drill-down (page / referrer / country), escaped', async () => {
+      const t = await page.textContent('.tr-who');
+      if (!/Page language/.test(t) || !/French/.test(t)) return false;
+      if ((await page.$$('#traffic-top details.tr-dd')).length < 3) return false;   // London page, google.com, Belgium
+      await page.evaluate(() => document.querySelectorAll('#traffic-top details.tr-dd').forEach(x => { x.open = true; }));
+      const all = await page.textContent('#traffic-top');
+      return all.includes('United Kingdom') && all.includes('shou.be/e/*') && (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss4)); }],
+    ['Traffic: Last 24 hours = an hourly chart (24 bars)', async () => {
+      await page.evaluate(() => { const x = document.getElementById('traffic-days'); x.value = '24h'; x.dispatchEvent(new Event('change')); });
+      await page.waitForFunction(() => charts['chart-traffic'] && charts['chart-traffic'].data.labels.length === 24, null, { timeout: 5000 }).catch(() => {});
+      const n = await page.evaluate(() => charts['chart-traffic'].data.labels.length);
+      const note = (await page.textContent('#traffic-top')).includes('today so far');
+      await page.evaluate(() => { const x = document.getElementById('traffic-days'); x.value = '14'; x.dispatchEvent(new Event('change')); });
+      await page.waitForFunction(() => charts['chart-traffic'] && charts['chart-traffic'].data.labels.length === 1, null, { timeout: 5000 }).catch(() => {});
+      return n === 24 && note; }],
     ['Traffic: clicks out by kind, hosts, ticket clicks per 100 visits, escaped', async () => { const t = await page.textContent('#traffic-clicks');
       return /9 clicks out/.test(t) && /6 to tickets/.test(t) && /28\.6 per 100 visits/.test(t) && /ticketmaster\.be/.test(t) && /Partners \(Viator, Tiqets\)/.test(t)
         && (await page.$$('#traffic-clicks img')).length === 0 && !(await page.evaluate(() => window.__xss3)); }],

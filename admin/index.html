@@ -354,6 +354,13 @@
   .tr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
   .tr-col h4 { margin: 0 0 6px; font-size: 13px; }
   .tr-col td.cities { word-break: break-all; }
+  /* Drill-down (2026-12-21): a row opens its top 8 by country / page / referrer. */
+  .tr-dd > summary { cursor: pointer; list-style: none; }
+  .tr-dd > summary::-webkit-details-marker { display: none; }
+  .tr-dd > summary::before { content: '▸'; display: inline-block; width: 1em; color: var(--text-2); }
+  .tr-dd[open] > summary::before { content: '▾'; }
+  .tr-dd table { margin: 4px 0 6px 1em; width: calc(100% - 1em); font-size: 12px; }
+  .tr-dd td { padding: 2px 4px; color: var(--text-2); }
   /* Google Search: keep the Sitemaps column clear of the numbers before it (2026-12-20). */
   #gsc-body th.gsc-maps, #gsc-body td.gsc-maps { padding-left: 32px; }
   #gsc-body td.gsc-maps .muted { white-space: nowrap; line-height: 1.6; }
@@ -624,7 +631,7 @@
     <div class="panel-head"><div class="panel-title">Visits and page views per day</div><div class="panel-meta"><span id="traffic-meta">a view = visible 4 s or a scroll / tap · a visit = a view arriving from outside the site · bots dropped · no cookie, IP or user agent stored</span>
       <select id="traffic-metric" aria-label="Chart shows" style="margin-left:8px"><option value="visits">Visits</option><option value="hits">Page views</option></select>
       <select id="traffic-site" aria-label="Site" style="margin-left:4px"><option value="all">Both sites</option><option value="theshou.com">theshou.com</option><option value="shou.be">shou.be (event pages)</option></select>
-      <select id="traffic-days" aria-label="Days" style="margin-left:4px"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option><option value="90">90 days</option></select></div></div>
+      <select id="traffic-days" aria-label="Days" style="margin-left:4px"><option value="24h">Last 24 hours</option><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option><option value="90">90 days</option></select></div></div>
     <div class="chart-wrap" style="margin-bottom:12px"><canvas id="chart-traffic"></canvas></div>
     <div id="traffic-days-tbl" class="loading">loading…</div>
   </div>
@@ -1983,7 +1990,9 @@ async function loadIngestAi() {
 // Paths and referrer hosts are sent by visitors' browsers: escaped throughout.
 async function loadTraffic() {
   const el = document.getElementById('traffic-days-tbl'), top = document.getElementById('traffic-top');
-  const site = document.getElementById('traffic-site').value, days = Number(document.getElementById('traffic-days').value) || 14;
+  const sel = document.getElementById('traffic-days').value;
+  trafficHours = sel === '24h';   // the chart by hour; the tables and lists = today so far (counts are per day)
+  const site = document.getElementById('traffic-site').value, days = trafficHours ? 1 : (Number(sel) || 14);
   const res = await adminRpc('admin_traffic', { site, days });
   el.className = ''; top.className = '';
   if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load traffic: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; top.innerHTML = ''; return; }
@@ -1999,15 +2008,24 @@ async function loadTraffic() {
   el.innerHTML = `<table><thead><tr><th>Day</th><th class="num">Visits</th><th class="num">Views</th>${both ? '<th class="num">theshou.com visits</th><th class="num">views</th><th class="num">shou.be visits</th><th class="num">views</th>' : ''}</tr></thead><tbody>${(d.days || []).map(r =>
     `<tr><td>${escapeHtml(r.day)}</td>${pair(r.visits, r.hits)}${both ? pair((r.site_visits || {})['theshou.com'], (r.sites || {})['theshou.com']) + pair((r.site_visits || {})['shou.be'], (r.sites || {})['shou.be']) : ''}</tr>`).join('')}
     <tr><td><b>Total</b></td><td class="num"><b>${hasV ? fmt(d.total_visits) : '—'}</b></td><td class="num"><b>${fmt(d.total)}</b></td>${both ? '<td></td><td></td><td></td><td></td>' : ''}</tr></tbody></table>`;
-  const list = (title, rows, label) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
-    `<tr><td class="cities">${label(r)}</td><td class="num">${fmt(r.hits)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
+  const list = (title, rows, label, sub) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
+    `<tr><td class="cities">${drillCell(label(r), sub ? sub(r) : null)}</td><td class="num">${fmt(r.hits)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">—</div>'}</div>`;
   const ai = d.ai || [];
-  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}</div>
-    <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''))}</div>`
+  const dr = d.drill || {};
+  const byCountry = list => (list || []).map(x => [escapeHtml(countryName(x.key)), x.n]);
+  top.innerHTML = `<div class="tr-ai">AI assistants: <b>${fmt(d.ai_total || 0)}</b> ${d.total_visits != null ? 'visits' : 'views'}${ai.length ? ' — ' + ai.map(a => `${escapeHtml(a.name)} <b>${fmt(a.hits)}</b>`).join(' · ') : ''}${trafficHours ? ' <span class="muted">· lists: today so far</span>' : ''}</div>
+    <div class="tr-grid">${list('Pages', d.top_pages || [], r => escapeHtml(r.path), r => byCountry((dr.page_countries || {})[r.path]))}${list('Event pages', d.top_events || [], r => escapeHtml(r.path))}${list('Referrers', d.top_refs || [], r => escapeHtml(r.host) + (r.ai ? ` <span class="pill neutral">${escapeHtml(r.ai)}</span>` : ''), r => byCountry((dr.ref_countries || {})[r.host]))}</div>`
     + trafficWho(d);
   renderDestinations(d.destinations);
   renderClicks(d);
 }
+// One level of drill-down (2026-12-21, owner; backend hit-counter.js drillDown, counted from that day): a row with sub-rows
+// becomes a <details> that opens its top 8; label = escaped HTML, sub = [[escaped label, n]] or null / [] (a plain row).
+function drillCell(label, sub) {
+  if (!sub || !sub.length) return label;
+  return `<details class="tr-dd"><summary>${label}</summary><table><tbody>${sub.map(([l, n]) => `<tr><td>${l}</td><td class="num">${fmt(n)}</td></tr>`).join('')}</tbody></table></details>`;
+}
+let trafficHours = false;
 // Destinations (backend api/_shared/traffic-destinations.js): cities, countries, where from → where to.
 function renderDestinations(x) {
   const el = document.getElementById('traffic-dest');
@@ -2029,8 +2047,16 @@ function trafficWho(d) {
   const col = (title, rows, label, val) => `<div class="tr-col"><h4>${escapeHtml(title)}</h4>${rows.length ? `<table><tbody>${rows.map(r =>
     `<tr><td class="cities">${label(r)}</td><td class="num">${val(r)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">— (counted from 15 Dec 2026)</div>'}</div>`;
   const total = (d.devices || []).reduce((a, r) => a + r.visits, 0) || 1;
+  const dr = d.drill || {};
+  const countrySub = cc => {
+    const pages = ((dr.country_pages || {})[cc] || []).map(x => [escapeHtml(x.key), x.n]);
+    const refs = ((dr.country_refs || {})[cc] || []).map(x => [`<span class="muted">from</span> ${escapeHtml(x.key)}`, x.n]);
+    return pages.concat(refs);
+  };
+  const LANG_NAME = { en: 'English', fr: 'French', nl: 'Dutch', de: 'German', es: 'Spanish', it: 'Italian', uk: 'Ukrainian', pl: 'Polish', other: 'Other' };
   return `<div class="tr-grid tr-who" style="margin-top:16px">`
-    + col('Countries · visits (views)', d.top_countries || [], r => escapeHtml(countryName(r.country)), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`)
+    + col('Countries · visits (views)', d.top_countries || [], r => drillCell(escapeHtml(countryName(r.country)), countrySub(r.country)), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`)
+    + (d.languages ? col('Page language · visits (views)', d.languages, r => escapeHtml(LANG_NAME[r.lang] || r.lang), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`) : '')
     + col('Browsers · visits', d.browsers || [], r => escapeHtml(r.name), r => fmt(r.visits))
     + col('Devices · visits', d.devices || [], r => escapeHtml(r.name), r => `${fmt(r.visits)} <span class="muted">${Math.round(100 * r.visits / total)}%</span>`)
     + '</div>';
@@ -2103,7 +2129,10 @@ function drawTrafficChart() {
   if (!d || !cv) return;
   let metric = document.getElementById('traffic-metric').value;
   if (metric === 'visits' && d.total_visits == null) metric = 'hits';
-  const days = (d.days || []).slice().reverse();
+  // Last 24 hours (2026-12-21): the backend's hourly totals (UTC hours, shown in this browser's time).
+  const hourly = trafficHours && Array.isArray(d.hours) && d.hours.length;
+  const days = hourly ? d.hours.map(h => ({ ...h, day: new Date(h.hour + ':00:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))
+    : (d.days || []).slice().reverse();
   const sites = [...new Set(days.flatMap(r => Object.keys(r.sites || {})))].sort();
   const val = (r, s) => metric === 'visits' ? (s ? (r.site_visits || {})[s] : r.visits) : (s ? (r.sites || {})[s] : r.hits);
   const COL = { 'theshou.com': '#1a73e8', 'shou.be': '#0d9488' };
