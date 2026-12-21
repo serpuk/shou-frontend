@@ -52,6 +52,10 @@ credentials, or personal data.
   next 30 days, then per country a fold with its cities and every feed (status, kind, city, events, last error). Follows the Country
   picker (scope tag 'cc'; a picked country opens its fold). Wave-1 countries without a feed are named. Feed names / errors escaped.
   Render check: fixture `admin_venue_registry` (+ BY_COUNTRY) and two checks.
+  **Places cost per property** (`#places-cost`, Business tab, 2026-12-21, places-cost-guard): backend `admin_places_cost` `{ months }`
+  (`api/_shared/places-meter.js`): per Brussels month, Google Places requests per hotel / apartment / apartment editor / instant
+  previews (Nearby, Text, Photos, Photo refresh, from cache) × the backend's ONE list-price constant (null → "price unknown").
+  Names / owner emails escaped. Scope tag "All properties". Render check: fixture `admin_places_cost` + one check.
   The Translations chart counts Gemini translations only (`admin_machine_translations_per_day`,
   falling back to `admin_translations_per_day`): agenda.brussels's own NL/EN texts aren't work.
 - **SEO:** the app canonicals every URL to `https://app.shou.be/`; per-event SEO lives
