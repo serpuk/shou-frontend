@@ -52,7 +52,8 @@ const FIXTURES = {
     // 2026-12-21: page language, one level of drill-down (a referrer with markup checks the escaping), 24 hourly totals.
     languages: [{ lang: 'fr', visits: 9, hits: 20 }, { lang: 'en', visits: 8, hits: 25 }],
     drill: { page_countries: { 'theshou.com/london': [{ key: 'GB', n: 12 }, { key: 'BE', n: 6 }] }, country_pages: { BE: [{ key: 'shou.be/e/*', n: 11 }] },
-      ref_countries: { 'google.com': [{ key: 'FR', n: 4 }] }, country_refs: { BE: [{ key: '<img src=x onerror="window.__xss4=1">', n: 2 }] } },
+      ref_countries: { 'google.com': [{ key: 'FR', n: 4 }] }, country_refs: { BE: [{ key: '<img src=x onerror="window.__xss4=1">', n: 2 }] },
+      lang_pages: { fr: [{ key: 'theshou.com/paris', n: 14 }, { key: '<b>shou.be/fr</b>', n: 3 }] } },
     hours: Array.from({ length: 24 }, (_, i) => ({ hour: new Date(Date.now() - (23 - i) * 3600e3).toISOString().slice(0, 13), hits: i, visits: Math.floor(i / 2), sites: { 'theshou.com': i, 'shou.be': 0 }, site_visits: { 'theshou.com': Math.floor(i / 2), 'shou.be': 0 } })) },
   // Google Search (backend api/_shared/search-console.js): one property read, one refused; a query with markup.
   admin_search_console: { available: true, days: 28, generated_at: new Date().toISOString(), sites: [
@@ -169,6 +170,11 @@ function serve() {
       await page.evaluate(() => document.querySelectorAll('#traffic-top details.tr-dd').forEach(x => { x.open = true; }));
       const all = await page.textContent('#traffic-top');
       return all.includes('United Kingdom') && all.includes('shou.be/e/*') && (await page.$$('#traffic-top img')).length === 0 && !(await page.evaluate(() => window.__xss4)); }],
+    ['Traffic: a page language opens its pages (escaped)', async () => {
+      const dd = await page.$$eval('#traffic-top .tr-who details.tr-dd', ds => ds.map(d => d.textContent));
+      const fr = dd.find(t => /^\s*French/.test(t));
+      return !!fr && /theshou\.com\/paris\s*14/.test(fr) && /<b>shou\.be\/fr<\/b>/.test(fr);
+    }],
     ['Traffic: AI & search crawlers line (escaped)', async () => {
       const t = await page.textContent('#traffic-top [data-crawlers]').catch(() => '');
       return /AI & search crawlers: Googlebot 140/.test(t) && /<b>ClaudeBot<\/b> 5/.test(t);

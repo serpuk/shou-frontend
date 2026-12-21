@@ -2063,7 +2063,7 @@ function trafficWho(d) {
   const LANG_NAME = { en: 'English', fr: 'French', nl: 'Dutch', de: 'German', es: 'Spanish', it: 'Italian', uk: 'Ukrainian', pl: 'Polish', other: 'Other' };
   return `<div class="tr-grid tr-who" style="margin-top:16px">`
     + col('Countries · visits (views)', d.top_countries || [], r => drillCell(escapeHtml(countryName(r.country)), countrySub(r.country)), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`)
-    + (d.languages ? col('Page language · visits (views)', d.languages, r => escapeHtml(LANG_NAME[r.lang] || r.lang), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`) : '')
+    + (d.languages ? col('Page language · visits (views)', d.languages, r => drillCell(escapeHtml(LANG_NAME[r.lang] || r.lang), ((dr.lang_pages || {})[r.lang] || []).map(x => [escapeHtml(x.key), x.n])), r => `${fmt(r.visits)} <span class="muted">(${fmt(r.hits)})</span>`) : '')
     + col('Browsers · visits', d.browsers || [], r => escapeHtml(r.name), r => fmt(r.visits))
     + col('Devices · visits', d.devices || [], r => escapeHtml(r.name), r => `${fmt(r.visits)} <span class="muted">${Math.round(100 * r.visits / total)}%</span>`)
     + '</div>';
