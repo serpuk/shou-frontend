@@ -762,6 +762,15 @@
     <div class="panel-head"><div class="panel-title">Places calls &amp; cost</div><div class="panel-meta" id="pc-meta">list price before Google's free monthly allowance (account-wide)</div></div>
     <div id="pc-body" class="loading">loading…</div>
   </div>
+  <div class="sec-head" id="billing-vat"><div class="sec-title">Billing accounts — VAT report</div><div class="sec-meta">one invoice per paid charge (theshou.com billing accounts) · for the accountant, per quarter · test accounts left out
+    <select id="bv-year" aria-label="Year" style="margin-left:8px"></select> <select id="bv-q" aria-label="Quarter"><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option></select>
+    <button type="button" id="bv-load">Show</button> <button type="button" id="bv-csv" disabled>Download CSV</button></div></div>
+  <div class="panel" style="margin-bottom: 12px;">
+    <div class="panel-head"><div class="panel-title">Invoices &amp; VAT per treatment</div><div class="panel-meta" id="bv-meta">pick a quarter and press Show</div></div>
+    <div id="bv-body"><div class="empty">Nothing loaded yet.</div></div>
+    <div class="panel-head" style="margin-top:12px"><div class="panel-title">Mollie invoice probe (test mode)</div><div class="panel-meta">creates ONE draft test invoice (0.00 VAT line, reverse-charge memo, invented company, nothing emailed) with MOLLIE_TEST_KEY to see whether Mollie accepts it <button type="button" id="bv-probe">Run probe</button></div></div>
+    <div id="bv-probe-out"></div>
+  </div>
 </main>
 
 <footer>shou admin · v1 · data via supabase</footer>
@@ -2016,6 +2025,58 @@ async function loadPlacesCost() {
         <td class="num">${r.cached ? fmt(r.cached) : '—'}</td><td class="num">${fmt(r.total_calls)}</td><td class="num">${escapeHtml(usd(r.cost_usd))}</td></tr>`).join('')}</tbody></table>`).join('');
 }
 
+// Billing accounts — VAT report (2026-12-22, unified billing step 4; backend api/_shared/account-invoices.js →
+// admin_account_vat_report { year, quarter } and admin_mollie_invoice_probe). Loaded on demand only. Customer names / emails are
+// escaped throughout; the CSV is the backend's (Excel-BE: ';' + decimal comma).
+let bvCsv = null;
+const eurC = c => '€' + ((c || 0) / 100).toFixed(2);
+function wireBillingVat() {
+  const y = document.getElementById('bv-year');
+  if (!y || y._wired) return; y._wired = 1;
+  const now = new Date(), cy = now.getUTCFullYear();
+  for (let v = Math.max(2026, cy - 3); v <= cy; v++) y.insertAdjacentHTML('beforeend', `<option value="${v}"${v === cy ? ' selected' : ''}>${v}</option>`);
+  document.getElementById('bv-q').value = String(Math.floor(now.getUTCMonth() / 3) + 1);
+  document.getElementById('bv-load').onclick = loadBillingVat;
+  document.getElementById('bv-csv').onclick = () => {
+    if (!bvCsv) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bvCsv.csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `shou-invoices-${bvCsv.year}-Q${bvCsv.quarter}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  document.getElementById('bv-probe').onclick = runInvoiceProbe;
+}
+async function loadBillingVat() {
+  const el = document.getElementById('bv-body'), meta = document.getElementById('bv-meta'), csv = document.getElementById('bv-csv');
+  const year = Number(document.getElementById('bv-year').value), quarter = Number(document.getElementById('bv-q').value);
+  el.innerHTML = '<div class="loading">loading…</div>'; csv.disabled = true; bvCsv = null;
+  const res = await adminRpc('admin_account_vat_report', { year, quarter });
+  if (res.error || !res.data) { el.innerHTML = `<div class="empty">Couldn't load the report: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; return; }
+  const d = res.data;
+  if (!d.available) { el.innerHTML = `<div class="empty">${escapeHtml(d.setup || 'Not switched on yet.')}</div>`; return; }
+  meta.textContent = `${d.from} – ${d.to} · ${d.total.invoices} invoices · net ${eurC(d.total.net_cents)} · VAT ${eurC(d.total.vat_cents)} · total ${eurC(d.total.gross_cents)}${d.excluded ? ` · ${d.excluded} test-account invoice(s) left out` : ''}`;
+  bvCsv = d; csv.disabled = false;
+  if (!d.rows.length) { el.innerHTML = '<div class="empty">No invoices in this quarter.</div>'; return; }
+  el.innerHTML = `<table><thead><tr><th>Treatment</th><th class="num">Invoices</th><th class="num">Net</th><th class="num">VAT</th><th class="num">Total</th></tr></thead><tbody>${d.totals.map(t =>
+    `<tr><td>${escapeHtml(t.label)}</td><td class="num">${fmt(t.invoices)}</td><td class="num">${eurC(t.net_cents)}</td><td class="num">${eurC(t.vat_cents)}</td><td class="num">${eurC(t.gross_cents)}</td></tr>`).join('')}</tbody></table>
+    <table style="margin-top:10px"><thead><tr><th>Date</th><th>Number</th><th>Customer</th><th>Country</th><th>VAT number</th><th class="num">Net</th><th class="num">Rate</th><th class="num">VAT</th><th class="num">Total</th><th class="cities">VAT line</th><th class="cities">Issued</th></tr></thead><tbody>${d.rows.map(r =>
+    `<tr><td>${escapeHtml(r.invoice_date)}</td><td>${escapeHtml(r.invoice_number || '—')}</td><td class="cities">${escapeHtml(r.customer_name)}</td><td>${escapeHtml(r.customer_country)}</td><td>${escapeHtml(r.customer_vat || '—')}</td>
+      <td class="num">€${escapeHtml(r.net_eur)}</td><td class="num">${escapeHtml(r.vat_rate)}</td><td class="num">€${escapeHtml(r.vat_eur)}</td><td class="num">€${escapeHtml(r.gross_eur)}</td>
+      <td class="cities muted">${escapeHtml(r.vat_treatment)}</td><td class="cities muted">${escapeHtml(r.issued_by)}</td></tr>`).join('')}</tbody></table>`;
+}
+async function runInvoiceProbe() {
+  const out = document.getElementById('bv-probe-out'), b = document.getElementById('bv-probe');
+  if (!confirm('Create ONE draft invoice in Mollie TEST mode (MOLLIE_TEST_KEY)? Nothing is emailed.')) return;
+  b.disabled = true; out.innerHTML = '<div class="loading">asking Mollie…</div>';
+  const res = await adminRpc('admin_mollie_invoice_probe', {});
+  b.disabled = false;
+  if (res.error || !res.data) { out.innerHTML = `<div class="empty">Probe failed: ${escapeHtml((res.error && res.error.message) || 'no data')}</div>`; return; }
+  const d = res.data;
+  if (!d.available) { out.innerHTML = `<div class="empty">${escapeHtml(d.setup || 'Not available.')}</div>`; return; }
+  const verdict = d.ok ? 'Mollie ACCEPTED the draft' + (d.id ? ` (${d.id})` : '') + ': a 0.00 VAT line works.'
+    : `Mollie refused it (HTTP ${d.http || '?'}): ${(d.error && (d.error.detail || d.error.title)) || 'no detail'}${d.error && d.error.field ? ' · field ' + d.error.field : ''}`;
+  out.innerHTML = `<div class="empty"><b>${escapeHtml(verdict)}</b></div><pre style="white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto">${escapeHtml(JSON.stringify(d, null, 2))}</pre>`;
+}
+
 // Traffic (backend api/hit.js + api/_shared/hit-counter.js → admin_traffic { site, days }): page views counted by our own
 // cookieless script on theshou.com pages and shou.be event pages (Vercel Analytics still covers shou.be's other pages).
 // Paths and referrer hosts are sent by visitors' browsers: escaped throughout.
@@ -2396,6 +2457,7 @@ async function reloadAll() {
   try {
     await loadOverview();
     await Promise.all([loadCatalog(), loadTranslations(), loadIngestion(), loadSubmissions(), loadCoverage(), loadGaps(), loadVenueRegistry(), loadAiUsage(), loadIngestAi(), loadTraffic(), loadSearchConsole(), loadCountryHealth(), loadAudience(), loadConcierge(), loadApplications(), loadTiqetsRevenue(), loadViatorRevenue(), loadAptUsage(), loadPlacesCost()]);
+    wireBillingVat();
     lastReload = new Date();
     document.getElementById('lastLoaded').textContent = 'Loaded ' + lastReload.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   } catch (err) { console.error('reload failed:', err); }
@@ -2550,7 +2612,7 @@ const ADMIN_TABS = {
   today: ['Key numbers', 'Country health', 'System health', 'Event submissions'],
   events: ['Ingestion pipeline', 'Catalog', 'Translation pipeline', 'Coverage per country', 'Venue feeds per country'],
   visitors: ['Traffic', 'Google Search', 'Audience', 'AI usage'],
-  business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage', 'Places cost'],
+  business: ['Hotel applications', 'Concierge', 'Affiliate revenue', 'Apartments usage', 'Places cost', 'Billing accounts'],
 };
 // Long detail panels start folded (a visitor's own choice wins once made).
 const FOLDED_BY_DEFAULT = ['Catalog quality', '"Other" candidates', 'Translation cache', 'Recent searches', 'Live searches — who asks', 'Gemini calls & tokens (search only)'];
@@ -2720,7 +2782,7 @@ layoutAdmin();
 const SCOPE = {
   'Country health': 'cc', 'System health': 'Belgium', 'Key numbers': 'cc', 'Event submissions': 'cc', 'Ingestion pipeline': 'cc', 'Catalog': 'cc-be',
   'Translation pipeline': 'cc-be', 'Coverage per country': 'Countries: all · gaps: picked', 'Traffic': 'Both sites (own filter)', 'Google Search': 'Both sites',
-  'Audience': 'app.shou.be users', 'AI usage': 'cc', 'Venue feeds per country': 'cc', 'Places cost': 'All properties',
+  'Audience': 'app.shou.be users', 'AI usage': 'cc', 'Venue feeds per country': 'cc', 'Places cost': 'All properties', 'Billing accounts': 'All countries',
 };
 function updateScopeTags() {
   document.querySelectorAll('.sec-head').forEach(h => {

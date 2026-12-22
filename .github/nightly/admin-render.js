@@ -20,6 +20,16 @@ const FIXTURES = {
       { key: 'photos:unmatched', kind: 'photos', name: 'Guest-page photos of places no longer in any picks', slug: null, calls: { nearby: 0, text: 0, photo: 26, details: 0 }, cached: 0, total_calls: 26, cost_usd: 0.182 }] },
     { month: '2026-11', total_calls: 4, cached: 0, cost_usd: null, rows: [
       { key: 'h:1', kind: 'hotel', name: 'Hotel One', slug: 'hotel-one', calls: { nearby: 4, text: 0, photo: 0, details: 0 }, cached: 0, total_calls: 4, cost_usd: null }] }] },
+  // Billing accounts — VAT report (backend api/_shared/account-invoices.js report): BE + UK rows, a customer name with markup
+  // checks the escaping; the probe answers "refused" like Mollie would for an unknown field.
+  admin_account_vat_report: { available: true, year: 2026, quarter: 4, from: '2026-10-01', to: '2026-12-31', excluded: 1,
+    total: { invoices: 2, net_cents: 8700, vat_cents: 1428, gross_cents: 10128 },
+    totals: [{ treatment: 'be', label: 'Belgian VAT 21%', invoices: 1, net_cents: 6800, vat_cents: 1428, gross_cents: 8228 },
+      { treatment: 'outside_eu_b2b', label: 'UK — outside the EU (box 47)', invoices: 1, net_cents: 1900, vat_cents: 0, gross_cents: 1900 }],
+    rows: [{ invoice_date: '2026-12-21', invoice_number: 'INV-1', customer_name: 'Canal BV', customer_country: 'BE', customer_vat: 'BE0123456789', net_eur: '68,00', vat_rate: '21%', vat_eur: '14,28', gross_eur: '82,28', vat_treatment: 'Belgian VAT 21%', issued_by: 'Mollie' },
+      { invoice_date: '2026-12-22', invoice_number: '', customer_name: '<img src=x onerror="window.__xss7=1">Ltd', customer_country: 'GB', customer_vat: 'GB123456789', net_eur: '19,00', vat_rate: '0%', vat_eur: '0,00', gross_eur: '19,00', vat_treatment: 'No Belgian VAT charged — Belgian VAT return box 47 — not in the EC Sales List', issued_by: 'not issued by Mollie (MOLLIE_INVOICING off) — please issue' }],
+    csv: '\ufeffinvoice_date;invoice_number\r\n2026-12-21;INV-1\r\n' },
+  admin_mollie_invoice_probe: { available: true, http: 422, ok: false, id: null, status: null, vatRateAccepted: null, error: { title: 'Unprocessable Entity', detail: 'Stub: unknown field', field: 'currency' }, sent: {} },
   admin_ingest_ai: { available: true, days: [{ day: today, countries: [
     { country: 'BE', calls: 412, in: 1200000, out: 80000, steps: { classify: 30, tags: 380, activities: 2 }, models: { 'gemini-3.5-flash': { calls: 380, in: 1100000, out: 75000 } } },
     { country: 'GB', calls: 12, in: 40000, out: 900, steps: { classify: 10, activities: 2 }, models: { 'gemini-3.5-flash-lite': { calls: 12, in: 40000, out: 900 } } },
@@ -275,6 +285,16 @@ function serve() {
         && /Hotel One/.test(t) && /\$0\.70/.test(t) && /\$1\.36/.test(t) && /3 answered from cache/.test(t) && /price unknown/.test(t)
         && /Nearby \$35 \/ 1,000/.test(await page.textContent('#pc-meta'))
         && /<img src=x/.test(t) && (await page.$$('#pc-body img')).length === 0 && !(await page.evaluate(() => window.__xss6)); }],
+    ['Billing accounts — VAT report: on demand, totals per treatment, CSV, escaped; the probe shows Mollie\'s answer', async () => {
+      await page.click('.tab-btn[data-tab="business"]'); await page.waitForTimeout(200);
+      if (calls.has('admin_account_vat_report') || calls.has('admin_mollie_invoice_probe')) return false;   // never at load
+      await page.click('#bv-load'); await page.waitForTimeout(400);
+      const t = await page.textContent('#bv-body');
+      const ok = /Belgian VAT 21%/.test(t) && /box 47/.test(t) && /€14,28/.test(t) && /1 test-account invoice/.test(await page.textContent('#bv-meta'))
+        && !(await page.isDisabled('#bv-csv')) && (await page.$$('#bv-body img')).length === 0 && !(await page.evaluate(() => window.__xss7));
+      page.once('dialog', d => d.accept());
+      await page.click('#bv-probe'); await page.waitForTimeout(400);
+      return ok && /refused it \(HTTP 422\)/.test(await page.textContent('#bv-probe-out')); }],
     ['tabs: every section landed in a tab', async () => (await page.$$eval('main > :not(.tab-pane)', els => els.length)) === 0
       && (await page.$$('.tab-pane .blk')).length >= 13],
   ]) { let ok = false; try { ok = await fn(); } catch (_) {} rows.push([ok, name]); }
