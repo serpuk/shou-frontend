@@ -625,7 +625,7 @@
     <div id="vr-countries" class="loading">loading…</div>
   </div>
 
-  <div class="sec-head" id="traffic"><div class="sec-title">Traffic</div><div class="sec-meta">our own cookieless counter · theshou.com pages + shou.be event pages · since 2026-12-14</div></div>
+  <div class="sec-head" id="traffic"><div class="sec-title">Traffic</div><div class="sec-meta">our own cookieless counter · every page of theshou.com and shou.be (shou.be: event pages since 2026-12-14, all pages since 2026-12-26)</div></div>
 
   <div class="panel" style="margin-bottom: 12px;">
     <div class="panel-head"><div class="panel-title">Visits and page views per day</div><div class="panel-meta"><span id="traffic-meta">a view = visible 4 s or a scroll / tap · a visit = a view arriving from outside the site · bots dropped · no cookie, IP or user agent stored</span>
@@ -2078,7 +2078,7 @@ async function runInvoiceProbe() {
 }
 
 // Traffic (backend api/hit.js + api/_shared/hit-counter.js → admin_traffic { site, days }): page views counted by our own
-// cookieless script on theshou.com pages and shou.be event pages (Vercel Analytics still covers shou.be's other pages).
+// cookieless script on every public page of theshou.com and shou.be (shou.be: event pages since 2026-12-14, all pages since 2026-12-26, next to Vercel Analytics).
 // Paths and referrer hosts are sent by visitors' browsers: escaped throughout.
 async function loadTraffic() {
   const el = document.getElementById('traffic-days-tbl'), top = document.getElementById('traffic-top');
